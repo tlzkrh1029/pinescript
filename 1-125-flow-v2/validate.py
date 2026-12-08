@@ -76,7 +76,7 @@ class SourceContract(unittest.TestCase):
     def test_ticker_text_is_bold_pure_black(self):
         self.assertIn('color tickerInk = #000000', SOURCE)
         self.assertIn('text_formatting=bold ? text.format_bold : text.format_none', SOURCE)
-        self.assertIn('textcolor=tickerInk, size=aside ? labelPt + 2 : labelPt, tooltip=f_tip(i), text_formatting=text.format_bold)', SOURCE)
+        self.assertIn('textcolor=tickerInk, size=tagPt, tooltip=f_tip(i), text_formatting=text.format_bold)', SOURCE)
         palette = re.findall(r'#[0-9A-Fa-f]{6}', re.search(r'palette = array.from\(([^)]*)\)', SOURCE).group(1))
         self.assertEqual(len(palette), 40)
 
@@ -108,10 +108,10 @@ class SourceContract(unittest.TestCase):
         # Each price is drawn at the time it was read, and the end labels follow.
         self.assertIn('chart.point.from_time(time_close, y)', SOURCE)
         self.assertIn('time_close >= chart.left_visible_bar_time', SOURCE)
-        # Tags start at the line end (BTC/ETH move further right from there).
+        # Tags start at the line end (other instances' columns and BTC/ETH move further right from there).
         self.assertIn('float yv = values.get(i)', SOURCE)
-        self.assertIn('label.new(lx, yv, s,', SOURCE)
-        self.assertIn(': endRead\n', SOURCE)
+        self.assertIn('label.new(lx, yy, tagText.get(k),', SOURCE)
+        self.assertIn('int lx = col == 0 ? endRead :', SOURCE)
         self.assertIn('baseTimes.set(i, time_close)', SOURCE)
         self.assertIn('baseTimes.get(i) > anchorRead', SOURCE)
         self.assertIn('str.format_time(anchorRead, "HH:mm", "Asia/Seoul") + " 이후"', SOURCE)
@@ -145,9 +145,11 @@ class SourceContract(unittest.TestCase):
         self.assertEqual(SOURCE.count('bool pin = f_pinned(i)'), 2)
         self.assertIn('str.contains(pins, "," + ticks.get(i) + ",") or (majorsAlways and f_major(i))', SOURCE)
         self.assertIn('int labelPt = input.int(12, "선 라벨 글자 크기: pt"', SOURCE)
-        self.assertIn('bool aside = majorsAlways and f_major(i) and asidePct > 0', SOURCE)
-        self.assertIn('int lx = aside ? endRead + (back ? -asideShift : asideShift) : endRead', SOURCE)
-        self.assertIn('line.new(endRead, yv, lx, yv, xloc=xloc.bar_time, color=c, style=line.style_dotted, width=1)', SOURCE)
+        # BTC and ETH take the fifth tag column, 2pt larger, joined to their line ends by dotted leaders.
+        self.assertIn('if (majorsAlways and colPct > 0 and f_major(i)) == majors', SOURCE)
+        self.assertIn('int col = colPct > 0 ? (majors ? 4 : groupId) : 0', SOURCE)
+        self.assertIn('int tagPt = majors ? labelPt + 2 : labelPt', SOURCE)
+        self.assertNotIn('asidePct', SOURCE)
 
         def lab(h):
             rgb = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -168,20 +170,23 @@ class SourceContract(unittest.TestCase):
     def test_outlier_clipping(self):
         # One common edge in every instance, so a clipped line always sits beyond every unclipped line.
         self.assertIn('float clipPct = input.float(10, "극단값 경계: ±%"', SOURCE)
-        self.assertIn('float capHi = clipPct', SOURCE)
-        self.assertIn('float capLo = -clipPct', SOURCE)
-        self.assertIn('if r > capHi\n                    clipUp.set(i, true)', SOURCE)
+        self.assertIn('float capHi = edge', SOURCE)
+        self.assertIn('float capLo = -edge', SOURCE)
+        self.assertIn('clipUp.set(i, clipOutliers and maxR > capHi)', SOURCE)
+        self.assertIn('clipDown.set(i, clipOutliers and minR < capLo)', SOURCE)
         self.assertNotIn('percentile', SOURCE)
         # Clipped tags go into the band beyond the edge, by the value they show, on the shared log scale.
-        self.assertIn('0.3 * clipPct * math.min(1.0, math.log10(math.max(math.abs(v), clipPct) / clipPct))', SOURCE)
-        self.assertIn('yv := hb * (1 + (capHi + f_band(shownR)) / 100)', SOURCE)
-        self.assertIn('yv := hb * (1 + (capLo - f_band(shownR)) / 100)', SOURCE)
-        self.assertIn('for m in array.from(1.5, 2.0, 3.0, 5.0)', SOURCE)
+        self.assertIn('0.3 * e * math.min(1.0, math.log10(math.max(math.abs(v), e) / e))', SOURCE)
+        self.assertIn('yv := hb * (1 + (capHi + f_band(shownR, edge)) / 100)', SOURCE)
+        self.assertIn('yv := hb * (1 + (capLo - f_band(shownR, edge)) / 100)', SOURCE)
+        self.assertIn('for t in f_ticks(side == 0 ? farUp : farDown, edge)', SOURCE)
+        self.assertNotIn('array.from(1.5, 2.0, 3.0, 5.0)', SOURCE)
         self.assertIn('f_clipped(trace.points, ink, width,', SOURCE)
         self.assertIn('line_style=dotted ? line.style_dotted : line.style_solid', SOURCE)
         self.assertIn('mark := "▲"', SOURCE)
         self.assertIn('mark := "▼"', SOURCE)
-        self.assertIn('max_polylines_count=100, max_lines_count=10', SOURCE)
+        # Two edges and up to ten leaders.
+        self.assertIn('max_polylines_count=100, max_lines_count=20', SOURCE)
         self.assertIn('force_overlay=true)', SOURCE)
 
         def band(v, n=10):
@@ -233,6 +238,132 @@ class SourceContract(unittest.TestCase):
         self.assertEqual([k for k, _ in swing], ['dotted', 'solid', 'dotted', 'solid'])
         for (_, a), (_, b) in zip(swing, swing[1:]):
             self.assertEqual(a[-1], b[0])
+
+    def test_edge_follows_screen_time(self):
+        self.assertIn('string edgeMode = input.string("화면 시간에 맞춤", "극단값 경계 방식", options=["화면 시간에 맞춤", "고정"]', SOURCE)
+        self.assertIn('float hours = na(anchorRead) or na(recentEnd) ? na : math.max(0, recentEnd - anchorRead) / 3600000.0', SOURCE)
+        self.assertIn('float edgeAuto = na(hours) ? clipPct : math.max(0.3 * clipPct, clipPct * math.sqrt(hours / 12))', SOURCE)
+        self.assertIn('float edge = edgeMode == "고정" ? clipPct : edgeAuto', SOURCE)
+        self.assertIn('f_ticks(float far, float e) =>', SOURCE)
+        self.assertIn('if t > e and t <= math.min(far, 10 * e)', SOURCE)
+        self.assertIn('picks.push(fit.get(n <= 4 ? k : int(math.round(k * (n - 1) / 3.0))))', SOURCE)
+
+        def edge(hours, clip=10):
+            return max(0.3 * clip, clip * math.sqrt(hours / 12))
+
+        def band(v, e):
+            return 0.3 * e * min(1.0, math.log10(max(abs(v), e) / e))
+
+        nice = [1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200, 300, 500, 1000]
+
+        def ticks(far, e):
+            fit = [t for t in nice if e < t <= min(far, 10 * e)]
+            n = len(fit)
+            return fit if n <= 4 else [fit[int(math.floor(k * (n - 1) / 3 + 0.5))] for k in range(4)]
+
+        self.assertAlmostEqual(edge(12), 10)
+        self.assertAlmostEqual(edge(5), 6.455, places=3)
+        self.assertAlmostEqual(edge(24), 14.142, places=3)
+        self.assertEqual(edge(0.5), 3)
+        # The 2026-12-08 screenshot: 09:00 to 14:26 on a 1h chart, where v2.5.0 opened the axis to +12.1% for one tag.
+        e = edge(5 + 26 / 60)
+        self.assertAlmostEqual(e, 6.73, places=2)
+        strk = e + band(11.74, e)
+        self.assertAlmostEqual(strk, 7.22, places=2)
+        self.assertEqual(ticks(11.74, e), [7.5, 10])
+        self.assertLess(max(e + band(t, e) for t in ticks(11.74, e)), strk)
+        self.assertLess(strk, 10 + band(50, 10))
+        # Ticks never reach past the farthest tag or the band's end, and there are at most four.
+        self.assertEqual(ticks(0, e), [])
+        self.assertEqual(ticks(300, edge(5)), [7.5, 15, 20, 50])
+        for far in (7, 9.9, 12, 40, 75, 400, 5000):
+            picks = ticks(far, e)
+            self.assertLessEqual(len(picks), 4)
+            self.assertTrue(all(e < t <= min(far, 10 * e) for t in picks), far)
+            self.assertEqual(picks, sorted(picks))
+
+    def test_tag_columns_and_spreading(self):
+        self.assertIn('float colPct = input.float(22, "라벨 열 간격: 보이는 시간 폭의 %"', SOURCE)
+        self.assertIn('float labelGap = input.float(1, "라벨 세로 간격 배율"', SOURCE)
+        self.assertIn('int colBars = math.min(125, math.max(1, int(math.round((chart.right_visible_bar_time - chart.left_visible_bar_time) * colPct / 100 / barMs))))', SOURCE)
+        self.assertIn('int endSlot = endLive ? endBar : endRead', SOURCE)
+        self.assertIn('int lx = col == 0 ? endRead : endSlot + (back ? -1 : 1) * col * colBars * barMs + int(0.4 * barMs)', SOURCE)
+        self.assertIn('float viewRange = math.max(1.4 * (viewTop - viewBottom), 1.6 * edgeAuto)', SOURCE)
+        self.assertIn('float gapPrice = na(hostBase) ? 0.0 : hostBase * 0.018 * viewRange * labelPt / 12 * labelGap / 100', SOURCE)
+        self.assertIn('array<float> placed = f_spread(sortedWant, gap)', SOURCE)
+        self.assertIn('guides.push(line.new(endRead, want, lx, yy, xloc=xloc.bar_time, color=c, style=col > 0 ? line.style_dotted : line.style_solid, width=1))', SOURCE)
+        self.assertIn('if inRange and time_close > chart.left_visible_bar_time\n    hostTop :=', SOURCE)
+
+        # Mirror of f_spread: pool adjacent violators on (height - rank * gap).
+        def spread(want, gap):
+            sums, sizes = [], []
+            for k, w in enumerate(want):
+                sums.append(w - k * gap)
+                sizes.append(1)
+                while len(sums) > 1 and sums[-2] / sizes[-2] > sums[-1] / sizes[-1]:
+                    s, c = sums.pop(), sizes.pop()
+                    sums[-1] += s
+                    sizes[-1] += c
+            placed = []
+            for total, size in zip(sums, sizes):
+                for _ in range(size):
+                    placed.append(total / size + len(placed) * gap)
+            return placed
+
+        self.assertEqual(spread([0, 5, 10], 1), [0, 5, 10])
+        self.assertEqual(spread([0, 0], 1), [-0.5, 0.5])
+        self.assertEqual(spread([0, 0, 0], 1), [-1, 0, 1])
+        for got, expected in zip(spread([0, 0.2, 5], 1), [-0.4, 0.6, 5]):
+            self.assertAlmostEqual(got, expected)
+        seed = 7
+        for _ in range(200):
+            want = []
+            for _ in range(1 + seed % 10):
+                seed = (seed * 1103515245 + 12345) % 2 ** 31
+                want.append(seed / 2 ** 31 * 3)
+            want.sort()
+            placed = spread(want, 0.25)
+            # Neighbours end up at least one gap apart, in the same order, and the cluster keeps its centre.
+            self.assertTrue(all(b - a >= 0.25 - 1e-9 for a, b in zip(placed, placed[1:])))
+            self.assertAlmostEqual(sum(placed), sum(want))
+            # Tags that were already a gap apart from everything do not move.
+            for k, w in enumerate(want):
+                if all(abs(w - x) >= 0.25 * (abs(k - j) + 1) for j, x in enumerate(want) if j != k):
+                    self.assertAlmostEqual(placed[k], w)
+
+        # The 2026-12-08 screenshot, 51-100: CRV/SEI and XDC/ZRO overlapped; the others were far enough apart.
+        gap = 0.018 * max(1.4 * (2.52 + 2.26), 1.6 * 6.73)
+        group = [-2.26, -1.63, -1.59, 1.69, 1.83, 2.52]
+        placed = spread(group, gap)
+        self.assertTrue(all(b - a >= gap - 1e-9 for a, b in zip(placed, placed[1:])))
+        self.assertAlmostEqual(placed[0], -2.26)
+        self.assertAlmostEqual(placed[-1], 2.52)
+        self.assertAlmostEqual(placed[1] + placed[2], -1.63 - 1.59)
+
+        # Future times snap to the bar grid: a time t is drawn in the bar whose (open, close] holds it.
+        # In the screenshot the line ends (15:00, the live bar's close) sat on the 14:00 bar and the old
+        # BTC/ETH tags (15:30) on the 15:00 bar, so the columns step in whole bars from the live bar.
+        hour = 3600 * 1000
+
+        def slot(t, live_open):
+            return math.ceil((t - live_open) / hour) - 1
+
+        self.assertEqual(slot(15 * hour, 14 * hour), 0)
+        self.assertEqual(slot(15 * hour + hour // 2, 14 * hour), 1)
+
+        def column(col, col_pct, visible, end_read, end_bar, live, back):
+            col_bars = min(125, max(1, int(math.floor(visible * col_pct / 100 / hour + 0.5))))
+            end_slot = end_bar if live else end_read
+            return end_read if col == 0 else end_slot + (-1 if back else 1) * col * col_bars * hour + int(0.4 * hour)
+
+        # Screenshot: 09:00-14:00 visible, live bar 14:00-15:00: one bar per column.
+        self.assertEqual([slot(column(c, 22, 5 * hour, 15 * hour, 14 * hour, True, False), 14 * hour) for c in range(5)], [0, 1, 2, 3, 4])
+        # 2026-11-28 screenshot: 12 hours visible, so three bars per column.
+        self.assertEqual([slot(column(c, 22, 12 * hour, 22 * hour, 21 * hour, True, False), 21 * hour) for c in range(5)], [0, 3, 6, 9, 12])
+        # Without the live bar the line ends on the last closed bar's close, which is the live bar's own open
+        # (an existing bar, so it is drawn there); the columns still start one bar to its right.
+        self.assertEqual(column(0, 22, 5 * hour, 14 * hour, 13 * hour, False, False), 14 * hour)
+        self.assertEqual([slot(column(c, 22, 5 * hour, 14 * hour, 13 * hour, False, False), 14 * hour) for c in range(1, 4)], [1, 2, 3])
 
     def test_merged_cells_are_built_once_and_never_cleared(self):
         build = SOURCE[SOURCE.index('if barstate.isfirst and showBoard'):SOURCE.index('if barstate.islast and showBoard')]
