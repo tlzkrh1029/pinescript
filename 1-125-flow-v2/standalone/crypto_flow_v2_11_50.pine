@@ -1,8 +1,8 @@
 //@version=6
-// Crypto Flow v2.5.0. Original four indicators are preserved in ../1-125-flow/.
+// Crypto Flow v2.6.0. Original four indicators are preserved in ../1-125-flow/.
 // Membership: unchanged 2026-09-21 snapshot (102 symbols). Not a live market-cap ranking.
 // One source, four instances. Only the selected group's 8/32/40/22 symbols are requested.
-indicator(title="Flow v2 (11-50)", overlay=true, max_labels_count=20, max_polylines_count=100, max_lines_count=10, max_bars_back=1200, dynamic_requests=true)
+indicator(title="Flow v2 (11-50)", overlay=true, max_labels_count=20, max_polylines_count=100, max_lines_count=20, max_bars_back=1200, dynamic_requests=true)
 
 string groupChoice = "11-50"
 string anchorMode = input.string("화면 왼쪽", "기준", options=["화면 왼쪽", "시각 고정"], group="1. 비교", display=display.none)
@@ -18,11 +18,13 @@ string pinsInput = input.string("", "직접 선택 티커 (쉼표 구분)", grou
 int lineWidth = input.int(1, "선 두께", minval=1, maxval=4, group="2. 선과 라벨", display=display.none)
 int pointLimit = input.int(1500, "선마다 보관할 최근 최대 봉", minval=100, maxval=3000, group="2. 선과 라벨", tooltip="표의 기준 계산은 유지하며 선만 최근 이 봉 수까지 그립니다. 12~24시간은 1분봉에서도 기본값으로 들어갑니다.", display=display.none)
 bool showLabels = input.bool(true, "강조 선의 끝 라벨", group="2. 선과 라벨", tooltip="각 인스턴스에서 최대 10개입니다. 라벨 숫자와 표는 모두 호스트 대비 상대 수익률입니다.", display=display.none)
-int labelPt = input.int(12, "선 라벨 글자 크기: pt", minval=8, maxval=24, group="2. 선과 라벨", tooltip="BTC·ETH 라벨은 이보다 2pt 크게 그립니다. 라벨이 커질수록 값이 비슷한 코인의 라벨끼리 더 많이 겹칩니다.", display=display.none)
-bool majorsAlways = input.bool(true, "BTC·ETH 항상 표시", group="2. 선과 라벨", tooltip="1-10위 지표에서 BTC와 ETH는 상하위에 들지 않아도 선과 라벨을 그리고, 라벨을 다른 라벨 오른쪽에 따로 둡니다.", display=display.none)
-float asidePct = input.float(10, "BTC·ETH 라벨 간격: 화면 폭의 %", minval=0, maxval=40, step=0.5, group="2. 선과 라벨", tooltip="BTC·ETH 라벨을 선 끝에서 오른쪽으로 띄우는 거리이며, 점선으로 선 끝과 이어 줍니다. 다른 라벨과 겹치면 늘리고, 표에 가려지면 줄이세요. 0이면 다른 라벨처럼 선 끝에 둡니다.", display=display.none)
-bool clipOutliers = input.bool(true, "극단값 자르기", group="2. 선과 라벨", tooltip="공통 경계(±%)를 넘는 선은 경계까지만 실선으로 그리고, 넘는 부분은 경계에 붙여 점선으로 그립니다. 그 선의 라벨은 경계 바깥의 얇은 띠에 실제 값 순서대로(로그 눈금) 놓고 ▲/▼와 실제 값을 적습니다. 네 지표가 같은 경계를 쓰므로 구간이 달라도 순서가 맞습니다.", display=display.none)
-float clipPct = input.float(10, "극단값 경계: ±%", minval=1, maxval=100, step=1, group="2. 선과 라벨", tooltip="네 인스턴스에서 같게 맞추세요. 시장 전체가 이 값보다 크게 움직이는 날에는 많은 선이 경계에 붙으므로 값을 키우세요.", display=display.none)
+int labelPt = input.int(12, "선 라벨 글자 크기: pt", minval=8, maxval=24, group="2. 선과 라벨", tooltip="BTC·ETH 라벨은 이보다 2pt 크게 그립니다. 라벨끼리 띄우는 세로 간격도 글자 크기에 맞춰 커집니다.", display=display.none)
+bool majorsAlways = input.bool(true, "BTC·ETH 항상 표시", group="2. 선과 라벨", tooltip="1-10위 지표에서 BTC와 ETH는 상하위에 들지 않아도 선과 라벨을 그리고, 라벨을 맨 오른쪽 열에 따로 둡니다.", display=display.none)
+float colPct = input.float(22, "라벨 열 간격: 보이는 시간 폭의 %", minval=0, maxval=60, step=1, group="2. 선과 라벨", tooltip="구간마다 라벨을 다른 열에 두어 다른 지표의 라벨과 겹치지 않게 합니다. 선 끝에서부터 1-10, 11-50, 51-100, 101-125, BTC·ETH 순서이며, 선 끝에서 떨어진 라벨은 점선으로 선 끝과 잇습니다. 간격은 화면에 보이는 첫 봉부터 마지막 봉까지의 시간 폭에 대한 %이고, 미래 영역의 라벨은 봉 단위로만 놓이므로 봉 한 개 단위로 반올림합니다. 옆 열의 라벨과 겹치면 늘리고, 오른쪽 여백이 모자라면 줄이세요. 네 인스턴스에서 같게 맞추세요. 0이면 모든 라벨을 선 끝에 둡니다.", display=display.none)
+float labelGap = input.float(1, "라벨 세로 간격 배율", minval=0, maxval=3, step=0.1, group="2. 선과 라벨", tooltip="같은 지표의 라벨이 겹치면 위아래로 밀어 띄우고, 옮긴 라벨은 선으로 선 끝과 잇습니다. Pine은 화면의 픽셀 크기를 모르므로, 라벨 높이를 그려진 범위와 극단값 경계에서 어림합니다. 라벨이 여전히 겹치면 늘리고, 라벨이 선에서 너무 멀어지면 줄이세요. 0이면 밀어 띄우지 않습니다.", display=display.none)
+bool clipOutliers = input.bool(true, "극단값 자르기", group="2. 선과 라벨", tooltip="공통 경계(±%)를 넘는 선은 경계까지만 실선으로 그리고, 넘는 부분은 경계에 붙여 점선으로 그립니다. 그 선의 라벨은 경계 바깥의 얇은 띠에 실제 값 순서대로(로그 눈금) 놓고 ▲/▼와 실제 값을 적습니다. 띠의 눈금은 가장 멀리 놓인 라벨까지만 그립니다. 네 지표가 같은 경계를 쓰므로 구간이 달라도 순서가 맞습니다.", display=display.none)
+string edgeMode = input.string("화면 시간에 맞춤", "극단값 경계 방식", options=["화면 시간에 맞춤", "고정"], group="2. 선과 라벨", tooltip="화면 시간에 맞춤: 경계 = 아래 값 × √(기준부터 지금까지의 시간 ÷ 12시간). 12시간이면 아래 값 그대로, 5시간이면 0.65배, 24시간이면 1.41배이며, 아래 값의 0.3배보다 좁아지지 않습니다. 네 지표가 같은 시간을 보므로 경계도 같습니다. 고정: 시간과 관계없이 아래 값을 그대로 씁니다.", display=display.none)
+float clipPct = input.float(10, "극단값 경계: ±%", minval=1, maxval=100, step=1, group="2. 선과 라벨", tooltip="화면 시간에 맞춤에서는 12시간일 때의 경계입니다. 네 인스턴스에서 같게 맞추세요. 시장 전체가 크게 움직여 많은 선이 경계에 붙는 날에는 값을 키우세요.", display=display.none)
 
 bool showBoard = input.bool(true, "순위표 표시", group="3. 표 배치", display=display.none)
 string layoutMode = input.string("오른쪽 4구간", "표 배치", options=["오른쪽 4구간", "단독 표"], group="3. 표 배치", display=display.none)
@@ -84,7 +86,7 @@ var array<bool> late = array.new<bool>(40, false)
 var array<bool> selfCoin = array.new<bool>(40, false)
 var array<bool> selected = array.new<bool>(40, false)
 var array<label> labels = array.new<label>()
-// The dashed edge of the normal range and the dotted BTC/ETH leaders.
+// The dashed edges of the normal range and the leaders that join moved tags to their line ends.
 var array<line> guides = array.new<line>()
 type Trail
     array<chart.point> points
@@ -112,6 +114,7 @@ var float hostEnd = na
 var int endRead = na
 var int endRecentStart = na
 var bool endLive = false
+var int endBar = na
 if na(anchorBar) and atAnchor
     anchorBar := time
     anchorRead := time_close
@@ -124,6 +127,13 @@ if inRange and atAnchor and acceptedBar
     endRead := time_close
     endRecentStart := recentStartTime
     endLive := not barstate.isconfirmed
+    endBar := time
+// The host candles on screen are part of the price range the chart shows; the tag spacing estimate uses them.
+var float hostTop = na
+var float hostBottom = na
+if inRange and time_close > chart.left_visible_bar_time
+    hostTop := na(hostTop) ? high : math.max(hostTop, high)
+    hostBottom := na(hostBottom) ? low : math.min(hostBottom, low)
 float hostRecentRatio = time_close - time_close[recentBars] == recentBars * seconds * 1000 ? close / close[recentBars] : na
 // The recent window ends at the price it reads: now on a bar still in progress, the bar's close otherwise.
 // On a 1h chart at 23:20 it spans 23:00-23:20, so the column is named for the 20 minutes it really measured.
@@ -151,10 +161,45 @@ f_draw(array<chart.point> pts, color ink, int width, bool dotted) =>
         paths.push(polyline.new(pts, curved=false, closed=false, xloc=xloc.bar_time, line_color=ink, line_style=dotted ? line.style_dotted : line.style_solid, line_width=width))
 
 // Tags of clipped lines sit beyond the edge in a thin band (30% of the edge value), placed by value on a log scale:
-// at the edge for clipPct, at the far side for ten times clipPct or more. Every instance uses the same scale,
+// at the edge for the edge value, at the far side for ten times the edge or more. Every instance uses the same edge,
 // so the tags keep their value order across groups.
-f_band(float v) =>
-    0.3 * clipPct * math.min(1.0, math.log10(math.max(math.abs(v), clipPct) / clipPct))
+f_band(float v, float e) =>
+    0.3 * e * math.min(1.0, math.log10(math.max(math.abs(v), e) / e))
+
+// Round band ticks beyond the edge, only up to the farthest tag in the band (and the band's end), four at most.
+f_ticks(float far, float e) =>
+    array<float> fit = array.new<float>()
+    for t in array.from(1.0, 1.5, 2.0, 3.0, 5.0, 7.5, 10.0, 15.0, 20.0, 30.0, 50.0, 75.0, 100.0, 150.0, 200.0, 300.0, 500.0, 1000.0)
+        if t > e and t <= math.min(far, 10 * e)
+            fit.push(t)
+    int n = fit.size()
+    array<float> picks = array.new<float>()
+    if n > 0
+        for k = 0 to math.min(n, 4) - 1
+            picks.push(fit.get(n <= 4 ? k : int(math.round(k * (n - 1) / 3.0))))
+    picks
+
+// Moves tags (heights sorted low to high) the least in total so that neighbours are at least `gap` apart,
+// keeping their order: pool-adjacent-violators on height minus rank times gap. A pooled block is a spread cluster.
+f_spread(array<float> want, float gap) =>
+    array<float> placed = array.new<float>()
+    int n = want.size()
+    if n > 0
+        array<float> sums = array.new<float>()
+        array<int> sizes = array.new<int>()
+        for k = 0 to n - 1
+            sums.push(want.get(k) - k * gap)
+            sizes.push(1)
+            while sums.size() > 1 and sums.get(sums.size() - 2) / sizes.get(sizes.size() - 2) > sums.last() / sizes.last()
+                float s = sums.pop()
+                int c = sizes.pop()
+                sums.set(sums.size() - 1, sums.last() + s)
+                sizes.set(sizes.size() - 1, sizes.last() + c)
+        for [b, total] in sums
+            float mean = total / sizes.get(b)
+            for j = 1 to sizes.get(b)
+                placed.push(mean + placed.size() * gap)
+    placed
 
 // Splits a trail at the clipping edges: solid inside the normal range, dotted along the edge outside it.
 f_clipped(array<chart.point> src, color ink, int width, float hiP, float loP) =>
@@ -281,27 +326,39 @@ if barstate.islast
             int i = validOrder.get(k)
             if k < edgeCount or k >= vn - edgeCount
                 selected.set(i, true)
-    // Every line that goes beyond the common ±clipPct range is drawn up to that edge and dotted along it.
-    // All four instances use the same edges, so a clipped line always sits beyond every unclipped line.
-    float capHi = clipPct
-    float capLo = -clipPct
+    // Every line that goes beyond the common edge is drawn up to it and dotted along it. The edge follows the time
+    // since the anchor (typical moves grow with its square root), and all four instances see the same time,
+    // so they share the edge and a clipped line always sits beyond every unclipped line.
+    float hours = na(anchorRead) or na(recentEnd) ? na : math.max(0, recentEnd - anchorRead) / 3600000.0
+    float edgeAuto = na(hours) ? clipPct : math.max(0.3 * clipPct, clipPct * math.sqrt(hours / 12))
+    float edge = edgeMode == "고정" ? clipPct : edgeAuto
+    float capHi = edge
+    float capLo = -edge
     array<bool> clipUp = array.new<bool>(count, false)
     array<bool> clipDown = array.new<bool>(count, false)
+    array<float> tops = array.new<float>(count, 0)
+    array<float> bottoms = array.new<float>(count, 0)
     for i = 0 to count - 1
         Trail trace = trails.get(i)
         float hb = hostBases.get(i)
-        if clipOutliers and trace.points.size() > 1 and not na(hb)
+        if trace.points.size() > 1 and not na(hb)
+            float maxR = -1e20
+            float minR = 1e20
             for pt in trace.points
                 float r = (pt.price / hb - 1) * 100
-                if r > capHi
-                    clipUp.set(i, true)
-                if r < capLo
-                    clipDown.set(i, true)
-    int labelN = 0
+                maxR := math.max(maxR, r)
+                minR := math.min(minR, r)
+            tops.set(i, maxR)
+            bottoms.set(i, minR)
+            clipUp.set(i, clipOutliers and maxR > capHi)
+            clipDown.set(i, clipOutliers and minR < capLo)
+    // The price range on screen in % of the host base: the host candles, then the lines and tags drawn below.
+    float viewTop = na(hostBase) or na(hostTop) ? 0.0 : (hostTop / hostBase - 1) * 100
+    float viewBottom = na(hostBase) or na(hostBottom) ? 0.0 : (hostBottom / hostBase - 1) * 100
     // The range edges are marked only when a clipped line is actually drawn.
     bool edgeUp = false
     bool edgeDown = false
-    // Draw context first and foreground second. Pins get their label allocation first.
+    // Draw context first and foreground second.
     for pass = 0 to 1
         for i in orderIndex
             bool pin = f_pinned(i)
@@ -318,45 +375,88 @@ if barstate.islast
                     edgeDown := edgeDown or clipDown.get(i)
                 else
                     paths.push(polyline.new(trace.points, curved=false, closed=false, xloc=xloc.bar_time, line_color=ink, line_width=width))
+                viewTop := math.max(viewTop, clipUp.get(i) ? capHi : tops.get(i))
+                viewBottom := math.min(viewBottom, clipDown.get(i) ? capLo : bottoms.get(i))
+    // Tags of this instance's highlighted lines, pins first, ten at most.
+    // A clipped line's tag sits in the band beyond the edge, placed by the value it shows.
+    array<int> tagIdx = array.new<int>()
+    array<float> tagWant = array.new<float>()
+    array<string> tagText = array.new<string>()
+    float farUp = 0.0
+    float farDown = 0.0
+    for pass = 0 to 1
+        for i in orderIndex
+            bool pin = f_pinned(i)
+            bool highlight = pin or (lineMode != "직접 선택만" and selected.get(i))
+            if showLabels and showLines and highlight and fresh.get(i) and tagIdx.size() < 10 and pin == (pass == 0)
+                float hb = hostBases.get(i)
+                float yv = values.get(i)
+                string mark = ""
+                float endR = (yv / hb - 1) * 100
+                float shownR = nz(rels.get(i), endR)
+                if clipUp.get(i) and endR > capHi
+                    yv := hb * (1 + (capHi + f_band(shownR, edge)) / 100)
+                    mark := "▲"
+                    farUp := math.max(farUp, math.abs(shownR))
+                if clipDown.get(i) and endR < capLo
+                    yv := hb * (1 + (capLo - f_band(shownR, edge)) / 100)
+                    mark := "▼"
+                    farDown := math.max(farDown, math.abs(shownR))
+                tagIdx.push(i)
+                tagWant.push(yv)
+                tagText.push(mark + ticks.get(i) + (late.get(i) ? "* " : " ") + f_pct(rels.get(i)))
+                viewTop := math.max(viewTop, (yv / hostBase - 1) * 100)
+                viewBottom := math.min(viewBottom, (yv / hostBase - 1) * 100)
     bool back = chart.right_visible_bar_time < last_bar_time
     if not na(hostBase)
         for side = 0 to 1
             if side == 0 ? edgeUp : edgeDown
                 float dir = side == 0 ? 1 : -1
-                float edge = hostBase * (1 + dir * clipPct / 100)
-                guides.push(line.new(chart.left_visible_bar_time, edge, endRead, edge, xloc=xloc.bar_time, color=color.new(chart.fg_color, 70), style=line.style_dashed, width=1))
-                // Faint ticks show the band's log scale, beside the line end and clear of the tags.
+                float edgePrice = hostBase * (1 + dir * edge / 100)
+                guides.push(line.new(chart.left_visible_bar_time, edgePrice, endRead, edgePrice, xloc=xloc.bar_time, color=color.new(chart.fg_color, 70), style=line.style_dashed, width=1))
+                // Faint ticks show the band's log scale beside the line end, clear of the tags, up to the farthest tag.
                 if showLabels
-                    for m in array.from(1.5, 2.0, 3.0, 5.0)
-                        float tv = dir * clipPct * m
-                        labels.push(label.new(endRead, hostBase * (1 + (dir * clipPct + dir * f_band(tv)) / 100), (tv > 0 ? "+" : "") + str.tostring(tv, "#.#") + "%", xloc=xloc.bar_time, style=back ? label.style_label_left : label.style_label_right, color=color.new(chart.bg_color, 100), textcolor=color.new(chart.fg_color, 55), size=math.max(6, labelPt - 3)))
-    int asideShift = int((chart.right_visible_bar_time - chart.left_visible_bar_time) * asidePct / 100)
-    for pass = 0 to 1
-        for i in orderIndex
-            bool pin = f_pinned(i)
-            bool highlight = pin or (lineMode != "직접 선택만" and selected.get(i))
-            if showLabels and showLines and highlight and fresh.get(i) and labelN < 10 and pin == (pass == 0)
+                    for t in f_ticks(side == 0 ? farUp : farDown, edge)
+                        float tv = dir * t
+                        labels.push(label.new(endRead, hostBase * (1 + (dir * edge + dir * f_band(tv, edge)) / 100), (tv > 0 ? "+" : "") + str.tostring(tv, "#.#") + "%", xloc=xloc.bar_time, style=back ? label.style_label_left : label.style_label_right, color=color.new(chart.bg_color, 100), textcolor=color.new(chart.fg_color, 55), size=math.max(6, labelPt - 3)))
+    // Each instance puts its tags in its own column, so tags of different instances never meet:
+    // 1-10 at the line end, then 11-50, 51-100 and 101-125, and BTC and ETH in a fifth column.
+    // Future times snap to the bar grid, so the columns step in whole bars, each placed 0.4 bar inside its bar.
+    int barMs = int(seconds * 1000)
+    int colBars = math.min(125, math.max(1, int(math.round((chart.right_visible_bar_time - chart.left_visible_bar_time) * colPct / 100 / barMs))))
+    int endSlot = endLive ? endBar : endRead
+    // Inside a column, tags closer than one tag height are pushed apart. Pine does not know the pixel scale, so the
+    // height is estimated from the drawn range (other instances may draw more, hence 1.4x) and from the edge.
+    float viewRange = math.max(1.4 * (viewTop - viewBottom), 1.6 * edgeAuto)
+    float gapPrice = na(hostBase) ? 0.0 : hostBase * 0.018 * viewRange * labelPt / 12 * labelGap / 100
+    for column = 0 to 1
+        bool majors = column == 1
+        array<int> members = array.new<int>()
+        array<float> wants = array.new<float>()
+        for [k, i] in tagIdx
+            if (majorsAlways and colPct > 0 and f_major(i)) == majors
+                members.push(k)
+                wants.push(tagWant.get(k))
+        if members.size() > 0
+            array<int> rank = wants.sort_indices(order.ascending)
+            array<float> sortedWant = array.new<float>()
+            for m in rank
+                sortedWant.push(wants.get(m))
+            int tagPt = majors ? labelPt + 2 : labelPt
+            float gap = gapPrice * tagPt / labelPt
+            array<float> placed = f_spread(sortedWant, gap)
+            int col = colPct > 0 ? (majors ? 4 : groupId) : 0
+            int lx = col == 0 ? endRead : endSlot + (back ? -1 : 1) * col * colBars * barMs + int(0.4 * barMs)
+            for [r, m] in rank
+                int k = members.get(m)
+                int i = tagIdx.get(k)
+                float want = tagWant.get(k)
+                float yy = placed.get(r)
                 color c = inks.get(i)
-                float hb = hostBases.get(i)
-                float yv = values.get(i)
-                string mark = ""
-                // A clipped line's tag sits in the band beyond the edge, placed by the value it shows.
-                float endR = (yv / hb - 1) * 100
-                float shownR = nz(rels.get(i), endR)
-                if clipUp.get(i) and endR > capHi
-                    yv := hb * (1 + (capHi + f_band(shownR)) / 100)
-                    mark := "▲"
-                if clipDown.get(i) and endR < capLo
-                    yv := hb * (1 + (capLo - f_band(shownR)) / 100)
-                    mark := "▼"
-                string s = mark + ticks.get(i) + (late.get(i) ? "* " : " ") + f_pct(rels.get(i))
-                // BTC and ETH tags stand apart, right of the other tags, with a dotted leader from the line end.
-                bool aside = majorsAlways and f_major(i) and asidePct > 0
-                int lx = aside ? endRead + (back ? -asideShift : asideShift) : endRead
-                if aside
-                    guides.push(line.new(endRead, yv, lx, yv, xloc=xloc.bar_time, color=c, style=line.style_dotted, width=1))
-                labels.push(label.new(lx, yv, s, xloc=xloc.bar_time, style=back ? label.style_label_right : label.style_label_left, color=c, textcolor=tickerInk, size=aside ? labelPt + 2 : labelPt, tooltip=f_tip(i), text_formatting=text.format_bold))
-                labelN += 1
+                // A leader joins a tag to its line end: dotted across columns, solid when the tag only moved up or down.
+                if col > 0 or math.abs(yy - want) > 0.25 * gap
+                    guides.push(line.new(endRead, want, lx, yy, xloc=xloc.bar_time, color=c, style=col > 0 ? line.style_dotted : line.style_solid, width=1))
+                labels.push(label.new(lx, yy, tagText.get(k), xloc=xloc.bar_time, style=back ? label.style_label_right : label.style_label_left, color=c, textcolor=tickerInk, size=tagPt, tooltip=f_tip(i), text_formatting=text.format_bold))
 
 f_groupCount(int i) =>
     i == 0 ? 8 : i == 1 ? 32 : i == 2 ? 40 : 22
