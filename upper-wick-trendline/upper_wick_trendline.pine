@@ -2,7 +2,7 @@
 //
 // Upper Wick Auto Trendline
 //
-// Rebuilt from twelve reference lines (symbol, timeframe and the dates of the two anchors) and from what its
+// Rebuilt from twenty reference lines (symbol, timeframe and the dates of the two anchors) and from what its
 // owner remembers of the lines: all that is left of a script whose source was lost. README.md lists the references
 // and how each rule was tested.
 //
@@ -11,9 +11,13 @@
 //   - a line was drawn once and then left alone: later highs neither moved nor removed it, and it kept running
 //     to the right, where price met it again years later;
 //   - every reference joins two neighbouring swing highs, a swing high being the highest bar among the 12 bars
-//     on either side of it (two of the twelve references name the bar next to such a high).
-// What is left open: whether the original joined neighbouring swing highs (the default rule here) or drew
-// tangents from a top to later swing highs (the other two rules), and its exact settings.
+//     on either side of it (two of the twenty references name the bar next to such a high, and three more need
+//     two tops that are 0.03% apart to count as equal in height);
+//   - every reference starts at a swing high that is not lower than the one before it. None starts where another
+//     line ends.
+// What is left open: whether the original also drew the lines that follow from the second point of a line (an
+// input here, off by default), whether it joined neighbouring swing highs at all or drew tangents from a top to
+// later swing highs (the other two rules), and its exact settings.
 //
 indicator("Upper Wick Auto Trendline", shorttitle = "UW Trendline", overlay = true, max_lines_count = 500, max_labels_count = 500, max_bars_back = 5000)
 
@@ -23,12 +27,13 @@ string RULE_TOP   = "구간 최고점 접선"
 string RULE_SWING = "스윙 고점 접선"
 
 string GRP_RULE = "1. 규칙"
-string ruleInput = input.string(RULE_CHAIN, "두 점을 고르는 규칙", options = [RULE_CHAIN, RULE_TOP, RULE_SWING], group = GRP_RULE, tooltip = "연속 스윙 고점 연결: 스윙 고점이 확정될 때마다, 그 고점이 바로 앞의 스윙 고점보다 낮으면 두 고점을 잇습니다.\n구간 최고점 접선: 최근 구간의 최고가 봉을 첫째 점으로 삼고, 그 뒤에 확정된 스윙 고점 중에서 선이 가장 완만해지는 봉을 둘째 점으로 삼습니다.\n스윙 고점 접선: 새 스윙 고점이 확정될 때마다 그 봉을 둘째 점으로 삼고, 그 앞의 고가 중에서 둘째 점까지 가장 가파르게 내려오는 봉을 첫째 점으로 삼습니다.\n어느 규칙에서나 한 번 그린 선은 옮기거나 지우지 않습니다.")
+string ruleInput = input.string(RULE_CHAIN, "두 점을 고르는 규칙", options = [RULE_CHAIN, RULE_TOP, RULE_SWING], group = GRP_RULE, tooltip = "연속 스윙 고점 연결: 스윙 고점이 높아졌다가 처음 낮아질 때, 높았던 스윙 고점과 그다음 스윙 고점을 잇습니다. 스윙 고점이 낮아질 때마다 잇게 하려면 '앞 선에서 이어지는 선도 그리기'를 켭니다.\n구간 최고점 접선: 최근 구간의 최고가 봉을 첫째 점으로 삼고, 그 뒤에 확정된 스윙 고점 중에서 선이 가장 완만해지는 봉을 둘째 점으로 삼습니다.\n스윙 고점 접선: 새 스윙 고점이 확정될 때마다 그 봉을 둘째 점으로 삼고, 그 앞의 고가 중에서 둘째 점까지 가장 가파르게 내려오는 봉을 첫째 점으로 삼습니다.\n어느 규칙에서나 한 번 그린 선은 옮기거나 지우지 않습니다.")
 
 string GRP_CHAIN = "2. 연속 스윙 고점 연결"
-int chainLeftInput   = input.int(12, "왼쪽 봉 수", minval = 1, maxval = 100, group = GRP_CHAIN, tooltip = "스윙 고점은 왼쪽으로 이 개수만큼의 봉보다 고가가 높거나 같아야 합니다.")
-int chainRightInput  = input.int(12, "오른쪽 봉 수", minval = 1, maxval = 100, group = GRP_CHAIN, tooltip = "스윙 고점은 오른쪽으로 이 개수만큼의 봉보다 고가가 높아야 합니다. 따라서 선은 둘째 점 뒤로 이 개수만큼의 봉이 마감한 때에 그려집니다.")
-float toleranceInput = input.float(0.05, "같은 높이로 보는 고가 차이 (%)", minval = 0.0, maxval = 1.0, step = 0.01, group = GRP_CHAIN, tooltip = "두 고가의 차이가 이 비율 이하이면 두 고가를 같은 높이로 봅니다. 높이가 같은 봉 가운데에서는 나중 봉이 스윙 고점이 되고, 바로 앞의 스윙 고점과 높이가 같은 스윙 고점에서는 선을 그리지 않습니다. 0으로 두면 스윙 고점이 ta.pivothigh()의 결과와 같아집니다.")
+int chainLeftInput   = input.int(12, "왼쪽 봉 수", minval = 2, maxval = 100, group = GRP_CHAIN, tooltip = "스윙 고점은 왼쪽으로 이 개수만큼의 봉보다 고가가 높거나 같아야 합니다.")
+int chainRightInput  = input.int(12, "오른쪽 봉 수", minval = 3, maxval = 100, group = GRP_CHAIN, tooltip = "스윙 고점은 오른쪽으로 이 개수만큼의 봉보다 고가가 높아야 합니다. 따라서 선은 둘째 점 뒤로 이 개수만큼의 봉이 마감한 때에 그려집니다.")
+float toleranceInput = input.float(0.05, "같은 높이로 보는 고가 차이 (%)", minval = 0.0, maxval = 1.0, step = 0.01, group = GRP_CHAIN, tooltip = "두 봉우리의 고가 차이가 이 비율 이하이면 두 봉우리를 같은 높이로 봅니다. 봉우리는 고가가 왼쪽 2봉보다 높거나 같고 오른쪽 2봉보다 높은 봉입니다. 높이가 같은 두 봉우리가 왼쪽·오른쪽 봉 수 안에 함께 있으면 나중 봉우리가 스윙 고점이 되고, 바로 앞의 스윙 고점과 높이가 같은 스윙 고점에서는 선을 그리지 않습니다. 봉우리가 아닌 봉은 ta.pivothigh()와 똑같이 비교합니다. 0으로 두면 스윙 고점이 ta.pivothigh()의 결과와 같아집니다.")
+bool everyLinkInput  = input.bool(false, "앞 선에서 이어지는 선도 그리기", group = GRP_CHAIN, tooltip = "끄면 스윙 고점이 높아졌다가 처음 낮아질 때에만 선을 그립니다. 곧 새 스윙 고점이 바로 앞의 스윙 고점보다 낮고, 그 앞의 스윙 고점은 자기 앞의 스윙 고점보다 낮지 않을 때입니다. 스윙 고점이 잇달아 낮아지는 동안에는 새 선을 그리지 않습니다.\n켜면 스윙 고점이 바로 앞의 스윙 고점보다 낮을 때마다 선을 그립니다. 그래서 한 선의 둘째 점에서 다음 선이 이어집니다.")
 
 string GRP_TANGENT = "3. 접선 규칙 두 가지"
 int windowInput   = input.int(100, "구간 최고점 접선: 구간 길이 (봉)", minval = 2, maxval = 4800, group = GRP_TANGENT, tooltip = "현재 봉을 포함한 최근 봉 개수입니다. 이 구간에서 고가가 가장 높은 봉이 첫째 점입니다.")
@@ -56,26 +61,45 @@ int asOfInput     = input.time(timestamp("2024-09-09T00:00:00+00:00"), "기준 �
 // and higher than the `right` bars after it, as in ta.pivothigh(). It counts once those `right` bars have closed,
 // so a bar that is still forming never adds a swing high.
 
-// "Consecutive swing highs" rule: every confirmed swing high is joined to the swing high before it when it is the
-// lower of the two. Highs within `tolerance` percent of each other count as equal: among equal bars the later one
-// is the swing high, and a swing high equal to the one before it gets no line. With a tolerance of 0 the swing
-// highs are those of ta.pivothigh(high, left, right).
-chainLine(int left, int right, float tolerance, bool active) =>
-    var int   lastBar  = na     // the newest swing high
-    var float lastHigh = na
+// "Consecutive swing highs" rule: a confirmed swing high is joined to the swing high before it when it is the lower
+// of the two and that one is not itself lower than the swing high before it. So there is one line down from each
+// new high, and none while the swing highs keep falling. With `everyLink` on, every swing high that is lower than
+// the one before it gets its line, and lines follow one another from second point to first point.
+// The swing highs are those of ta.pivothigh(high, left, right), except where two peaks are within `tolerance`
+// percent of each other: such peaks count as equal in height, the later one is the swing high, and a swing high
+// equal to the one before it is "not lower". A peak is a bar that ta.pivothigh(high, PEAK, PEAK) reports; every
+// other bar is compared exactly. So the candidate, `right` bars back, is a swing high when
+//   - it is a peak, no ordinary bar among the `left` bars before it is higher, and no peak among them is higher by
+//     more than the tolerance (a "strong" peak);
+//   - every bar after it is lower, and no strong peak among them comes within the tolerance. The newest PEAK bars
+//     are not known to be peaks yet, so they are not counted.
+int PEAK = 2
+
+chainLine(int left, int right, float tolerance, bool everyLink, bool active) =>
+    var int   lastBar   = na        // the newest swing high
+    var float lastHigh  = na
+    var bool  lastLower = false     // whether it is lower than the swing high before it
     var int aBar = na
     var int bBar = na
-    float factor    = 1 + tolerance / 100
-    float candidate = high[right]
-    float after     = ta.highest(high, right)               // the highest of the `right` bars after the candidate
-    float before    = ta.highest(high, left)[right + 1]     // the highest of the `left` bars before it
-    bool isSwing = bar_index >= left + right and after * factor < candidate and before <= candidate * factor
+    float factor      = 1 + tolerance / 100
+    float candidate   = high[right]
+    float peak        = ta.pivothigh(high, PEAK, PEAK)          // the high of the bar PEAK bars back if that bar is a peak, else na
+    float peakHigh    = nz(peak)                                // 0 where that bar is not a peak (prices are positive)
+    float barHigh     = na(peak) ? nz(high[PEAK]) : 0.0         // 0 where it is one
+    float barsBefore  = ta.highest(barHigh, left)[1]            // the highest ordinary bar among the `left` bars before that bar
+    float peaksBefore = ta.highest(peakHigh, left)[1]           // the highest peak among them
+    float strong      = (not na(peak) and barsBefore <= peak and peaksBefore <= peak * factor) ? peak : 0.0
+    float after       = ta.highest(high, right)                 // the highest of the `right` bars after the candidate
+    float laterPeak   = ta.highest(strong, right - PEAK)        // the highest strong peak among them
+    bool isSwing = bar_index >= left + right and strong[right - PEAK] > 0 and after < candidate and laterPeak * factor < candidate
     if active and isSwing and barstate.isconfirmed
-        if candidate * factor < lastHigh
+        bool lower = candidate * factor < lastHigh
+        if lower and (everyLink or not lastLower)
             aBar := lastBar
             bBar := bar_index - right
-        lastBar  := bar_index - right
-        lastHigh := candidate
+        lastBar   := bar_index - right
+        lastHigh  := candidate
+        lastLower := lower
     [bar_index - aBar, bar_index - bBar]
 
 // "Highest high" rule: the first anchor is the highest high of the last `window` bars (the most recent one on
@@ -158,7 +182,7 @@ markTip(string name, int offset) =>
 //The newest line of the selected rule
 // With "기준 시각까지만 계산" only bars that had closed by that time are used.
 bool inScope = not useAsOfInput or time_close <= asOfInput
-[chainA, chainB] = chainLine(chainLeftInput, chainRightInput, toleranceInput, inScope)
+[chainA, chainB] = chainLine(chainLeftInput, chainRightInput, toleranceInput, everyLinkInput, inScope)
 [topA, topB]     = topLine(windowInput, leftInput, rightInput, inScope)
 [swingA, swingB] = swingLine(leftInput, rightInput, lookbackInput, inScope)
 int wantA    = ruleInput == RULE_CHAIN ? chainA : ruleInput == RULE_TOP ? topA : swingA
