@@ -1,15 +1,16 @@
 """Checks the anchor rules of upper_wick_trendline.pine against the reference lines. Does NOT execute Pine.
 
-    python upper-wick-trendline/verify.py BARS.json                      # reference table
-    python upper-wick-trendline/verify.py BARS.json --scan               # which settings keep the references
-    python upper-wick-trendline/verify.py BARS.json --harness OUT.pine   # script + checks to run on TradingView
+    python upper-wick-trendline/verify.py BARS.json [MORE.json ...]                      # reference table
+    python upper-wick-trendline/verify.py BARS.json [MORE.json ...] --scan               # settings that keep the references
+    python upper-wick-trendline/verify.py BARS.json [MORE.json ...] --harness OUT.pine   # script + checks for TradingView
 
-BARS.json holds daily bars: {"series": {SYMBOL: {"1D": {"t": [...], "h": [...]}}}}, t = bar open time in Unix
-seconds (UTC), with every symbol of REFERENCES present. The bars are not kept in this repository.
+Each file holds daily bars: {"series": {SYMBOL: {"1D": {"t": [...], "h": [...]}}}}, t = bar open time in Unix
+seconds (UTC). Together the files must hold every symbol of REFERENCES. The bars are not kept in this repository.
 
 Higher timeframes are built from the daily bars the way TradingView builds them: nD bars are counted from
-1 January of each year and weeks start on Monday. top_line() and swing_lines() mirror topLine() and swingLine()
-of the script, with the same tie rules and the same confirmation timing: every result is "as of the close of bar t".
+1 January of each year and weeks start on Monday. chain_lines(), top_line() and swing_lines() mirror chainLine(),
+topLine() and swingLine() of the script, with the same tie rules and the same confirmation timing: every result
+is "as of the close of bar t".
 """
 import argparse
 import bisect
@@ -19,7 +20,9 @@ import json
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / 'upper_wick_trendline.pine'
-WINDOW, LEFT, RIGHT, LOOKBACK = 100, 3, 3, 500      # the script's defaults
+CHAIN_LEFT, CHAIN_RIGHT, TOLERANCE = 12, 12, 0.05   # the script's defaults: "consecutive swing highs" rule
+WINDOW, LEFT, RIGHT, LOOKBACK = 100, 3, 3, 500      # the two tangent rules
+MAX_LINES = 250
 MOD = 1000003
 
 # Symbol, timeframe and the two anchors as they were written down (dates on which the bars open).
@@ -35,6 +38,7 @@ REFERENCES = [
     ('BINANCE:SOLUSDT', '10D', '2021-11-07', '2024-03-11'),
     ('BINANCE:SOLUSDT', '3D', '2025-01-19', '2025-05-22'),
     ('BINANCE:SOLUSDT', '3D', '2024-03-16', '2024-05-21'),
+    ('BINANCE:ETHUSD', '4D', '2024-03-09', '2024-05-24'),
 ]
 
 
@@ -80,8 +84,10 @@ class Bars:
 
 
 class Data:
-    def __init__(self, path):
-        self.series = json.loads(Path(path).read_text())['series']
+    def __init__(self, paths):
+        self.series = {}
+        for path in paths:
+            self.series.update(json.loads(Path(path).read_text())['series'])
         self.cache = {}
 
     def bars(self, symbol, timeframe):
@@ -91,11 +97,21 @@ class Data:
         return self.cache[(symbol, timeframe)]
 
 
-# ---- the two rules
-def swing_highs(H, left, right):
-    """Bars that ta.pivothigh(high, left, right) reports: >= every bar on the left, > every bar on the right."""
+# ---- the three rules
+def swing_highs(H, left, right, tolerance=0.0):
+    """Swing highs: no bar on the left is higher by more than `tolerance` percent and every bar on the right is
+    lower by more than that. With a tolerance of 0 these are the bars that ta.pivothigh(high, left, right) reports:
+    >= every bar on the left, > every bar on the right."""
+    factor = 1 + tolerance / 100
     return [b for b in range(left, len(H) - right)
-            if all(H[b - k] <= H[b] for k in range(1, left + 1)) and all(H[b + k] < H[b] for k in range(1, right + 1))]
+            if max(H[b - left:b]) <= H[b] * factor and max(H[b + 1:b + right + 1]) * factor < H[b]]
+
+
+def chain_lines(H, left, right, tolerance):
+    """"Consecutive swing highs" rule: [(a, b, bar whose close confirms b)], in order of confirmation."""
+    factor = 1 + tolerance / 100
+    swings = swing_highs(H, left, right, tolerance)
+    return [(a, b, b + right) for a, b in zip(swings, swings[1:]) if H[b] * factor < H[a]]
 
 
 def top_line(H, swings, t, window, right):
@@ -150,24 +166,36 @@ def swing_window(bars, b):
     return None
 
 
-def describe(bars, a, wanted, first, last):
-    verdict = 'exact' if a == wanted else 'first anchor %s (%+d bar)' % (name(bars.t[a]), a - wanted)
-    return '%s on %s .. %s (%d bars)' % (verdict, name(bars.t[first]), name(bars.t[last]), last - first + 1)
+def verdict(bars, a, wanted):
+    return 'exact' if a == wanted else 'first anchor %s (%+d bar)' % (name(bars.t[a]), a - wanted)
 
 
 # ---- reports
-def report(data):
+def report(data, tolerance):
+    """Every line stays on the chart once it is drawn, so the table says when each rule first draws the line."""
     for symbol, timeframe, first, second in REFERENCES:
         bars = data.bars(symbol, timeframe)
         a, b = bars.index[unix(first)], bars.index[unix(second)]
         print('%s %s  %s -> %s' % (symbol, timeframe, name(bars.t[a]), name(bars.t[b])))
+        lines = chain_lines(bars.h, CHAIN_LEFT, CHAIN_RIGHT, tolerance)
+        hits = [line for line in lines if line[1] == b]
+        for anchor, _, confirmed in hits:
+            print('    consecutive swing highs: %s, drawn at the close of %s' % (verdict(bars, anchor, a), name(bars.t[confirmed])))
+        if not hits:
+            near = ['%s -> %s' % (name(bars.t[x]), name(bars.t[y])) for x, y, _ in lines if a in (x, y) or x == b]
+            print('    consecutive swing highs: no line to this bar' + ('; instead ' + ', '.join(near) if near else ''))
         found = top_windows(bars, b)
         for anchor in sorted(found, key=lambda x: found[x][0]):
-            print('    highest high rule: ' + describe(bars, anchor, a, found[anchor][0], found[anchor][-1]))
+            print('    highest high rule      : %s, drawn at the close of %s, newest line for %d bars'
+                  % (verdict(bars, anchor, a), name(bars.t[found[anchor][0]]), len(found[anchor])))
         if not found:
-            print('    highest high rule: never')
+            print('    highest high rule      : never')
         window = swing_window(bars, b)
-        print('    swing high rule  : ' + (describe(bars, window[0], a, window[1], window[2]) if window else 'never'))
+        if window:
+            print('    swing high rule        : %s, drawn at the close of %s, newest line for %d bars'
+                  % (verdict(bars, window[0], a), name(bars.t[window[1]]), window[2] - window[1] + 1))
+        else:
+            print('    swing high rule        : never')
 
 
 def spans(values):
@@ -180,12 +208,30 @@ def spans(values):
     return ', '.join('%d' % lo if lo == hi else '%d-%d' % (lo, hi) for lo, hi in out) or 'never'
 
 
-def scan(data):
+def scan(data, tolerance):
     refs = []
     for symbol, timeframe, first, second in REFERENCES:
         bars = data.bars(symbol, timeframe)
         refs.append((symbol, timeframe, bars, bars.index[unix(first)], bars.index[unix(second)]))
-    print('window lengths (20..400) with which the "highest high" rule shows the reference on at least one bar')
+
+    def chained(left, right, percent):
+        """(references drawn exactly, references drawn with the first anchor on the bar next to the one written down)"""
+        exact = near = 0
+        for _, _, bars, a, b in refs:
+            starts = [x for x, y, _ in chain_lines(bars.h, left, right, percent) if y == b]
+            exact += a in starts
+            near += a not in starts and any(abs(x - a) == 1 for x in starts)
+        return exact, near
+
+    print('"consecutive swing highs" rule, tolerance %.2f%%: references drawn exactly + with the first anchor one bar off' % tolerance)
+    print('    right     ' + ' '.join('%4d' % r for r in range(6, 17)))
+    for left in range(8, 17):
+        print('    left %2d   ' % left + ' '.join('%2d+%d' % chained(left, right, tolerance) for right in range(6, 17)))
+    print('    tolerance (%%) with swing lengths %d/%d' % (CHAIN_LEFT, CHAIN_RIGHT))
+    for percent in (0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0):
+        print('    %5.2f      %2d+%d' % ((percent,) + chained(CHAIN_LEFT, CHAIN_RIGHT, percent)))
+
+    print('window lengths (20..400) with which the "highest high" rule draws the reference on at least one bar')
     count = {}
     for symbol, timeframe, bars, a, b in refs:
         good = [w for w in range(20, 401) if a in top_windows(bars, b, window=w)]
@@ -194,7 +240,7 @@ def scan(data):
         print('    %-16s %-3s %s -> %s : %s' % (symbol, timeframe, name(bars.t[a]), name(bars.t[b]), spans(good)))
     for hits in sorted(set(count.values()), reverse=True)[:3]:
         print('    %d references: %s' % (hits, spans([w for w in range(20, 401) if count.get(w) == hits])))
-    print('swing lengths with window %d: number of references shown on at least one bar' % WINDOW)
+    print('swing lengths with window %d: number of references drawn on at least one bar' % WINDOW)
     print('    right     ' + ' '.join('%2d' % r for r in range(1, 9)))
     for left in range(1, 9):
         row = [sum(1 for _, _, bars, a, b in refs if a in top_windows(bars, b, left=left, right=right)) for right in range(1, 9)]
@@ -206,92 +252,135 @@ def harness(data, out, chart):
     symbol, timeframe = chart
     bars = data.bars(symbol, timeframe)
     swings = swing_highs(bars.h, LEFT, RIGHT)
-    lines = swing_lines(bars.h, LEFT, RIGHT, LOOKBACK)
+    rules = {'Drawn': chain_lines(bars.h, CHAIN_LEFT, CHAIN_RIGHT, TOLERANCE), 'Swing': swing_lines(bars.h, LEFT, RIGHT, LOOKBACK)}
+    position = {rule: -1 for rule in rules}
+    sums = {'Drawn': 0, 'Top': 0, 'Swing': 0}
     checkpoints = [c for c in (99, 499, 999, 1499, 1999, 2499, 2999, 3999, 4999) if c < bars.closed - 20] + [bars.closed - 29]
-    sum_top = sum_swing = 0
-    k = -1
     expected = []
     for t in range(bars.closed):
+        pairs = {}
+        for rule, lines in rules.items():                            # the newest line that bar t has confirmed
+            while position[rule] + 1 < len(lines) and lines[position[rule] + 1][2] <= t:
+                position[rule] += 1
+            pairs[rule] = lines[position[rule]][:2] if position[rule] >= 0 else (-1, -1)
         a, b = top_line(bars.h, swings, t, WINDOW, RIGHT)
-        if b is None:
-            a = b = -1
-        sum_top = (sum_top * 31 + (a + 2) * 1009 + (b + 2)) % MOD
-        while k + 1 < len(lines) and lines[k + 1][2] <= t:
-            k += 1
-        a, b = lines[k][:2] if k >= 0 else (-1, -1)
-        sum_swing = (sum_swing * 31 + (a + 2) * 1009 + (b + 2)) % MOD
+        pairs['Top'] = (-1, -1) if b is None else (a, b)
+        for rule, (a, b) in pairs.items():
+            sums[rule] = (sums[rule] * 31 + (a + 2) * 1009 + (b + 2)) % MOD
         if t in checkpoints:
-            expected.append((t, sum_top, sum_swing))
+            expected.append((t, dict(sums)))
+    drawn = min(position['Drawn'] + 1, MAX_LINES)
 
-    cases = {'top': [], 'swing': []}
+    # One request per reference: each rule is asked for its newest line shortly after it first draws the line
+    # that ends on the bar written down.
+    cases = []
     for ref_symbol, ref_timeframe, first, second in REFERENCES:
         ref = data.bars(ref_symbol, ref_timeframe)
         b = ref.index[unix(second)]
+        case = {}
+        for a, _, confirmed in [line for line in chain_lines(ref.h, CHAIN_LEFT, CHAIN_RIGHT, TOLERANCE) if line[1] == b]:
+            case['Chain'] = (ref.close_time(confirmed) + 3600, ref.t[a], ref.t[b])
         found = top_windows(ref, b)
-        for anchor in sorted(found, key=lambda x: found[x][0]):
-            middle = found[anchor][len(found[anchor]) // 2]
-            cases['top'].append((ref_symbol, ref_timeframe, ref.close_time(middle) + 3600, ref.t[anchor], ref.t[b]))
+        if found:
+            anchor = min(found, key=lambda x: found[x][0])
+            case['Top'] = (ref.close_time(found[anchor][len(found[anchor]) // 2]) + 3600, ref.t[anchor], ref.t[b])
         window = swing_window(ref, b)
         if window:
-            middle = (window[1] + window[2]) // 2
-            cases['swing'].append((ref_symbol, ref_timeframe, ref.close_time(middle) + 3600, ref.t[window[0]], ref.t[b]))
+            case['Swing'] = (ref.close_time((window[1] + window[2]) // 2) + 3600, ref.t[window[0]], ref.t[b])
+        cases.append((ref_symbol, ref_timeframe, case))
 
     text = SCRIPT.read_text(encoding='utf-8')
-    text += '''
+    text += """
 // ===== verification section: not part of the published script =====
+var int csDrawn = 0
 var int csTop = 0
 var int csSwing = 0
+var int lineCount = 0
 if bar_index < last_bar_index
-    int gotTA = na(aIndex) ? -1 : aIndex
-    int gotTB = na(bIndex) ? -1 : bIndex
+    int gotDA = na(aIndex) ? -1 : aIndex
+    int gotDB = na(bIndex) ? -1 : bIndex
+    csDrawn := (csDrawn * 31 + (gotDA + 2) * 1009 + (gotDB + 2)) % 1000003
+    int gotTA = na(topA) ? -1 : bar_index - topA
+    int gotTB = na(topB) ? -1 : bar_index - topB
     csTop := (csTop * 31 + (gotTA + 2) * 1009 + (gotTB + 2)) % 1000003
     int gotSA = na(swingA) ? -1 : bar_index - swingA
     int gotSB = na(swingB) ? -1 : bar_index - swingB
     csSwing := (csSwing * 31 + (gotSA + 2) * 1009 + (gotSB + 2)) % 1000003
-'''
-    for i, (t, _, _) in enumerate(expected):
-        text += 'var int cpTop%d = na\nvar int cpSwing%d = na\nif bar_index == %d\n    cpTop%d := csTop\n    cpSwing%d := csSwing\n' % (i, i, t, i, i)
-    for rule, function, call in (('Top', 'topLine', '%d, %d, %d, active' % (WINDOW, LEFT, RIGHT)), ('Swing', 'swingLine', '%d, %d, %d, active' % (LEFT, RIGHT, LOOKBACK))):
-        text += '''
-ref%s(int asOf) =>
-    var int aDay = na
-    var int bDay = na
-    bool active = time_close <= asOf
-    [a, b] = %s(%s)
-    if active
-        aDay := na(a) ? na : int(time[nz(a)] / 86400000)
-        bDay := na(b) ? na : int(time[nz(b)] / 86400000)
-    [aDay, bDay]
-''' % (rule, function, call)
-    text += '\nint maskTop = 0\nint maskSwing = 0\n'
-    for rule, short in (('Top', 'rt'), ('Swing', 'rs')):
-        for i, (ref_symbol, ref_timeframe, as_of, a_time, b_time) in enumerate(cases[rule.lower()]):
-            text += '[%s%da, %s%db] = request.security("%s", "%s", ref%s(%d))\n' % (short, i, short, i, ref_symbol, ref_timeframe, rule, as_of * 1000)
-            text += 'mask%s += (%s%da == %d and %s%db == %d) ? %d : 0\n' % (rule, short, i, a_time // 86400, short, i, b_time // 86400, 1 << i)
-    text += 'plot(bar_index, "chk_barIndex")\nplot(maskTop, "chk_maskTop")\nplot(maskSwing, "chk_maskSwing")\nplot(csTop, "chk_csTop")\nplot(csSwing, "chk_csSwing")\n'
+    lineCount := trendLines.size()
+"""
+    for i, (t, _) in enumerate(expected):
+        text += 'var int cpDrawn%d = na\nvar int cpTop%d = na\nvar int cpSwing%d = na\nif bar_index == %d\n' % (i, i, i, t)
+        text += '    cpDrawn%d := csDrawn\n    cpTop%d := csTop\n    cpSwing%d := csSwing\n' % (i, i, i)
+    text += """
+dayOf(int offset) =>
+    na(offset) ? na : int(time[nz(offset)] / 86400000)
+
+refLines(int asOfChain, int asOfTop, int asOfSwing) =>
+    var int caDay = na
+    var int cbDay = na
+    var int haDay = na
+    var int hbDay = na
+    var int saDay = na
+    var int sbDay = na
+    bool chainOn = time_close <= asOfChain
+    bool topOn   = time_close <= asOfTop
+    bool swingOn = time_close <= asOfSwing
+    [ca, cb] = chainLine(%d, %d, %s, chainOn)
+    [ha, hb] = topLine(%d, %d, %d, topOn)
+    [sa, sb] = swingLine(%d, %d, %d, swingOn)
+    if chainOn
+        caDay := dayOf(ca)
+        cbDay := dayOf(cb)
+    if topOn
+        haDay := dayOf(ha)
+        hbDay := dayOf(hb)
+    if swingOn
+        saDay := dayOf(sa)
+        sbDay := dayOf(sb)
+    [caDay, cbDay, haDay, hbDay, saDay, sbDay]
+
+int maskChain = 0
+int maskTop = 0
+int maskSwing = 0
+""" % (CHAIN_LEFT, CHAIN_RIGHT, TOLERANCE, WINDOW, LEFT, RIGHT, LEFT, RIGHT, LOOKBACK)
+    want = {'Chain': 0, 'Top': 0, 'Swing': 0}
+    for i, (ref_symbol, ref_timeframe, case) in enumerate(cases):
+        as_of = [case[rule][0] * 1000 if rule in case else 0 for rule in ('Chain', 'Top', 'Swing')]
+        text += '[r%dca, r%dcb, r%dha, r%dhb, r%dsa, r%dsb] = request.security("%s", "%s", refLines(%d, %d, %d))\n' % (
+            (i,) * 6 + (ref_symbol, ref_timeframe) + tuple(as_of))
+        for rule, short in (('Chain', 'c'), ('Top', 'h'), ('Swing', 's')):
+            if rule in case:
+                _, a_time, b_time = case[rule]
+                text += 'mask%s += (r%d%sa == %d and r%d%sb == %d) ? %d : 0\n' % (rule, i, short, a_time // 86400, i, short, b_time // 86400, 1 << i)
+                want[rule] += 1 << i
+    text += 'plot(bar_index, "chk_barIndex")\nplot(lineCount, "chk_lineCount")\n'
+    text += 'plot(maskChain, "chk_maskChain")\nplot(maskTop, "chk_maskTop")\nplot(maskSwing, "chk_maskSwing")\n'
+    text += 'plot(csDrawn, "chk_csDrawn")\nplot(csTop, "chk_csTop")\nplot(csSwing, "chk_csSwing")\n'
     for i in range(len(expected)):
-        text += 'plot(cpTop%d, "chk_cpTop%d")\nplot(cpSwing%d, "chk_cpSwing%d")\n' % (i, i, i, i)
+        text += 'plot(cpDrawn%d, "chk_cpDrawn%d")\nplot(cpTop%d, "chk_cpTop%d")\nplot(cpSwing%d, "chk_cpSwing%d")\n' % ((i,) * 6)
     Path(out).write_text(text, encoding='utf-8')
 
     print('wrote %s: run it on %s %s with the default inputs and compare the chk_* plots of the last bar' % (out, symbol, timeframe))
-    print('    chk_maskTop   %d (%d lines)' % ((1 << len(cases['top'])) - 1, len(cases['top'])))
-    print('    chk_maskSwing %d (%d lines)' % ((1 << len(cases['swing'])) - 1, len(cases['swing'])))
-    for i, (t, top, swing) in enumerate(expected):
-        print('    chk_cpTop%d %d, chk_cpSwing%d %d (bar %d)' % (i, top, i, swing, t))
-    print('    chk_csTop %d, chk_csSwing %d, if the last bar of the chart is bar %d' % (sum_top, sum_swing, bars.closed))
+    for rule in ('Chain', 'Top', 'Swing'):
+        print('    chk_mask%-5s %d (%d of %d references)' % (rule, want[rule], bin(want[rule]).count('1'), len(cases)))
+    for i, (t, at) in enumerate(expected):
+        print('    chk_cpDrawn%d %d, chk_cpTop%d %d, chk_cpSwing%d %d (bar %d)' % (i, at['Drawn'], i, at['Top'], i, at['Swing'], t))
+    print('    chk_csDrawn %d, chk_csTop %d, chk_csSwing %d, chk_lineCount %d, if the last bar of the chart is bar %d'
+          % (sums['Drawn'], sums['Top'], sums['Swing'], drawn, bars.closed))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    parser.add_argument('bars', help='JSON file with daily bars')
+    parser.add_argument('bars', nargs='+', help='JSON files with daily bars')
     parser.add_argument('--scan', action='store_true', help='settings that keep the references')
     parser.add_argument('--harness', metavar='OUT.pine', help='write the script with checks for TradingView')
     parser.add_argument('--chart', default='BINANCE:SOLUSDT', help='daily chart for the bar-by-bar check of --harness')
+    parser.add_argument('--tolerance', type=float, default=TOLERANCE, help='percent, for the table and --scan (default %(default)s)')
     args = parser.parse_args()
     bar_data = Data(args.bars)
     if args.scan:
-        scan(bar_data)
+        scan(bar_data, args.tolerance)
     elif args.harness:
         harness(bar_data, args.harness, (args.chart, '1D'))
     else:
-        report(bar_data)
+        report(bar_data, args.tolerance)
