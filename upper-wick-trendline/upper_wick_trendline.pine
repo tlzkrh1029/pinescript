@@ -1,0 +1,180 @@
+//@version=6
+//
+// Upper Wick Auto Trendline
+//
+// Rebuilt from eleven reference lines (symbol, timeframe and the dates of the two anchors), which are all that
+// is left of a script whose source was lost. README.md lists the references and how each rule was tested.
+//
+// What the references pin down:
+//   - both anchors are bar highs, and the line is straight in linear price;
+//   - the first anchor is the top of its stretch of chart, the highest high of about the last 100 bars
+//     (two of the eleven references name the bar next to that high);
+//   - the second anchor is a swing high for which three lower bars on its left are enough;
+//   - no swing high after the first anchor is above the line.
+// What they leave open: the original's exact settings, whether it extended the line, and whether it chose the
+// anchors from the top forwards (the default rule here) or from the newest swing high backwards (the other rule).
+//
+indicator("Upper Wick Auto Trendline", shorttitle = "UW Trendline", overlay = true, max_lines_count = 500, max_labels_count = 500, max_bars_back = 5000)
+
+//Inputs
+string RULE_TOP   = "구간 최고점 접선"
+string RULE_SWING = "스윙 고점 접선"
+
+string GRP_RULE = "1. 규칙"
+string ruleInput  = input.string(RULE_TOP, "두 점을 고르는 규칙", options = [RULE_TOP, RULE_SWING], group = GRP_RULE, tooltip = "구간 최고점 접선: 최근 구간의 최고가 봉을 첫째 점으로 삼고, 그 뒤에 확정된 스윙 고점 중에서 선이 가장 완만해지는 봉을 둘째 점으로 삼습니다. 확정된 스윙 고점은 모두 선 위에 닿거나 선 아래에 놓입니다.\n스윙 고점 접선: 새 스윙 고점이 확정될 때마다 그 봉을 둘째 점으로 삼고, 그 앞의 고가 중에서 둘째 점까지 가장 가파르게 내려오는 봉을 첫째 점으로 삼습니다.")
+int windowInput   = input.int(100, "구간 최고점 접선: 구간 길이 (봉)", minval = 2, maxval = 4800, group = GRP_RULE, tooltip = "현재 봉을 포함한 최근 봉 개수입니다. 이 구간에서 고가가 가장 높은 봉이 첫째 점입니다.")
+int leftInput     = input.int(3, "스윙 고점: 왼쪽 봉 수", minval = 1, maxval = 50, group = GRP_RULE, tooltip = "스윙 고점은 왼쪽으로 이 개수만큼의 봉보다 고가가 높거나 같아야 합니다.")
+int rightInput    = input.int(3, "스윙 고점: 오른쪽 봉 수", minval = 1, maxval = 50, group = GRP_RULE, tooltip = "스윙 고점은 오른쪽으로 이 개수만큼의 봉보다 고가가 높아야 합니다. 따라서 스윙 고점은 이 개수만큼의 봉이 마감한 뒤에 확정됩니다.")
+int lookbackInput = input.int(500, "스윙 고점 접선: 첫째 점 탐색 구간 (봉)", minval = 1, maxval = 4800, group = GRP_RULE, tooltip = "둘째 점 앞의 이 개수만큼의 봉 안에서 첫째 점을 찾습니다.")
+
+string GRP_VIEW = "2. 표시"
+bool extendInput    = input.bool(true, "가장 최근 선을 오른쪽으로 연장", group = GRP_VIEW)
+bool showMarksInput = input.bool(true, "두 점에 표식 표시", group = GRP_VIEW, tooltip = "표식에 마우스를 올리면 그 봉의 날짜와 고가가 나타납니다.")
+int maxLinesInput   = input.int(1, "스윙 고점 접선: 표시할 선 개수", minval = 1, maxval = 200, group = GRP_VIEW, tooltip = "스윙 고점 접선 규칙에서 최근 선을 몇 개까지 남길지 정합니다. 구간 최고점 접선 규칙은 현재의 선 하나만 그립니다.")
+color colorInput    = input.color(#F23645, "선 색상", group = GRP_VIEW)
+int widthInput      = input.int(2, "선 두께", minval = 1, maxval = 4, group = GRP_VIEW)
+
+string GRP_ASOF = "3. 과거 시점 확인"
+bool useAsOfInput = input.bool(false, "기준 시각까지만 계산", group = GRP_ASOF, tooltip = "켜면 기준 시각까지 마감한 봉만 사용합니다. 그 시점에 차트에 그려져 있던 선을 확인할 때 씁니다.")
+int asOfInput     = input.time(timestamp("2024-09-09T00:00:00+00:00"), "기준 시각", group = GRP_ASOF)
+
+//Anchor rules
+// Both functions return how many bars back the two anchors are, or na while there is no line, and ignore every
+// bar on which `active` is false. A swing high is ta.pivothigh(): at least as high as the `left` bars before it
+// and higher than the `right` bars after it. It counts once those `right` bars have closed, so a line never
+// moves on account of a bar that is still forming, except that a forming bar can become the new window top.
+
+// "Highest high" rule: the first anchor is the highest high of the last `window` bars (the most recent one on
+// ties). The second is the confirmed swing high after it to which the line falls least (the latest one on ties),
+// so no confirmed swing high is above the line. There is no line until a swing high is confirmed after the top.
+topLine(int window, int left, int right, bool active) =>
+    var array<int>   queue      = array.new<int>()     // bar indices; their highs fall from the first to the last
+    var array<int>   swingBars  = array.new<int>()     // confirmed swing highs inside the window, oldest first
+    var array<float> swingHighs = array.new<float>()
+    var int aBar = na
+    var int bBar = na
+    float swing = ta.pivothigh(high, left, right)
+    if active
+        // Sliding maximum: the first index in the queue is the window top.
+        while queue.size() > 0 and high[bar_index - queue.last()] <= high
+            queue.pop()
+        queue.push(bar_index)
+        while queue.first() <= bar_index - window
+            queue.shift()
+        if not na(swing) and barstate.isconfirmed
+            swingBars.push(bar_index - right)
+            swingHighs.push(swing)
+        while swingBars.size() > 0 and swingBars.first() <= bar_index - window
+            swingBars.shift()
+            swingHighs.shift()
+        int topBar = queue.first()
+        float topHigh = high[bar_index - topBar]
+        int secondBar = na
+        float flattest = na
+        if swingBars.size() > 0
+            for k = 0 to swingBars.size() - 1
+                int candidate = swingBars.get(k)
+                if candidate > topBar
+                    float slope = (swingHighs.get(k) - topHigh) / (candidate - topBar)
+                    if na(flattest) or slope >= flattest
+                        flattest := slope
+                        secondBar := candidate
+        aBar := na(secondBar) ? na : topBar
+        bBar := secondBar
+    [bar_index - aBar, bar_index - bBar]
+
+// "Swing high" rule: every confirmed swing high becomes a second anchor. Its first anchor is the bar, among the
+// `lookback` bars before it, from which the line falls most steeply (the nearer one on ties), so no high between
+// the anchors is above the line. A swing high with no higher high before it is skipped: the line must descend.
+swingLine(int left, int right, int lookback, bool active) =>
+    var int aBar = na
+    var int bBar = na
+    float swing = ta.pivothigh(high, left, right)
+    if active and not na(swing) and barstate.isconfirmed
+        int count = math.min(lookback, bar_index - right)
+        float steepest = 0.0
+        int anchorBar = na
+        if count >= 1
+            for i = 1 to count
+                float slope = (swing - high[right + i]) / i
+                if slope < steepest
+                    steepest := slope
+                    anchorBar := bar_index - right - i
+        if not na(anchorBar)
+            aBar := anchorBar
+            bBar := bar_index - right
+    [bar_index - aBar, bar_index - bBar]
+
+//Marker tooltips
+weekdayName(int t) =>
+    switch dayofweek(t, syminfo.timezone)
+        dayofweek.sunday    => "Sun"
+        dayofweek.monday    => "Mon"
+        dayofweek.tuesday   => "Tue"
+        dayofweek.wednesday => "Wed"
+        dayofweek.thursday  => "Thu"
+        dayofweek.friday    => "Fri"
+        => "Sat"
+
+markTip(string name, int offset) =>
+    int t = time[offset]
+    name + " · " + weekdayName(t) + " " + str.format_time(t, "dd MMM yy", syminfo.timezone) + "\n고가 " + str.tostring(high[offset], format.mintick)
+
+//The line that belongs on the chart now
+// With "기준 시각까지만 계산" only bars that had closed by that time are used.
+bool inScope = not useAsOfInput or time_close <= asOfInput
+[topA, topB]     = topLine(windowInput, leftInput, rightInput, inScope)
+[swingA, swingB] = swingLine(leftInput, rightInput, lookbackInput, inScope)
+bool swingRule = ruleInput == RULE_SWING
+int wantA    = swingRule ? swingA : topA
+int wantB    = swingRule ? swingB : topB
+int wantABar = bar_index - wantA
+int wantBBar = bar_index - wantB
+
+//Drawing
+var array<line>  trendLines  = array.new<line>()
+var array<label> anchorMarks = array.new<label>()
+// Anchors of the newest line on the chart (bar indices and highs)
+var int   aIndex = na
+var float aHigh  = na
+var int   bIndex = na
+var float bHigh  = na
+
+bool hasLine  = not na(aIndex)
+bool wantLine = not na(wantA)
+bool changed  = hasLine != wantLine or (wantLine and (aIndex != wantABar or bIndex != wantBBar))
+if changed
+    // The "highest high" rule has one current line, so the old one goes. The "swing high" rule keeps a history.
+    if not swingRule
+        while trendLines.size() > 0
+            line.delete(trendLines.pop())
+        while anchorMarks.size() > 0
+            label.delete(anchorMarks.pop())
+    aIndex := na
+    aHigh  := na
+    bIndex := na
+    bHigh  := na
+    if wantLine
+        if trendLines.size() > 0
+            trendLines.last().set_extend(extend.none)
+        aIndex := wantABar
+        aHigh  := high[wantA]
+        bIndex := wantBBar
+        bHigh  := high[wantB]
+        trendLines.push(line.new(aIndex, aHigh, bIndex, bHigh, extend = extendInput ? extend.right : extend.none, color = colorInput, width = widthInput))
+        if showMarksInput
+            anchorMarks.push(label.new(aIndex, aHigh, "", style = label.style_circle, size = size.tiny, color = colorInput, tooltip = markTip("첫째 점", wantA)))
+            anchorMarks.push(label.new(bIndex, bHigh, "", style = label.style_circle, size = size.tiny, color = colorInput, tooltip = markTip("둘째 점", wantB)))
+        if trendLines.size() > maxLinesInput
+            line.delete(trendLines.shift())
+            if showMarksInput
+                label.delete(anchorMarks.shift())
+                label.delete(anchorMarks.shift())
+
+//Data Window values of the newest line
+float lineNow = na(aIndex) ? na : aHigh + (bHigh - aHigh) / (bIndex - aIndex) * (bar_index - aIndex)
+plot(lineNow, "가장 최근 선의 현재 값", display = display.data_window)
+plot(na(aIndex) ? na : bar_index - aIndex, "첫째 점까지 봉 수", display = display.data_window)
+plot(na(bIndex) ? na : bar_index - bIndex, "둘째 점까지 봉 수", display = display.data_window)
+plot(aHigh, "첫째 점 고가", display = display.data_window)
+plot(bHigh, "둘째 점 고가", display = display.data_window)
