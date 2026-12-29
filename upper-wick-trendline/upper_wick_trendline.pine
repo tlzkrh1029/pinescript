@@ -15,8 +15,7 @@
 //     labels and no "H" or "L" letters;
 //   - the endless lines to the right were not part of it: the owner drew them over the segments with the trend line
 //     tool of the chart. An input draws them here;
-//   - later highs did not move the lines and past lines stayed on the chart. The owner gave that answer before telling
-//     the painted lines from the ones drawn by hand, so it may be about the latter;
+//   - later highs did not move the lines, and past lines stayed on the chart with their pillars and segments;
 //   - on the daily chart of CRYPTO:BTCUSD in 2024 every lower swing high got a line from the swing high before it,
 //     so that a line could start at the second point of another one. The owner was shown three drawings of that
 //     chart (only the first line down from each new high; a line for every lower swing high; several lines from
@@ -27,8 +26,9 @@
 //     two peaks that are 0.03% apart to count as equal in height).
 // What is left open:
 //   - the exact settings of the original;
-//   - how far its dots went. In a sketch by the owner they cover some 50 bars, the default here, but they bend more
-//     than the dots of so flat a line do;
+//   - how far its dots went, and whether those of past lines stayed as well. In a sketch that the owner drew from
+//     memory they cover some 50 bars, the default here. By the owner's account the sketch shows that the dots bend
+//     on a logarithmic chart, not by how much;
 //   - whether lines followed one another like that on every chart: none of the references starts at the second point of
 //     another line of its chart, perhaps because the lines that were written down start at major highs. An input
 //     switches the lines that follow off.
