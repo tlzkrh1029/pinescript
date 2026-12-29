@@ -9,17 +9,19 @@
 // Known from the owner:
 //   - both anchors are bar highs;
 //   - a line was drawn once and then left alone: later highs neither moved nor removed it, and it kept running
-//     to the right, where price met it again years later.
+//     to the right, where price met it again years later;
+//   - on the daily chart of CRYPTO:BTCUSD in 2024 every lower swing high got a line from the swing high before it,
+//     so that a line could start at the second point of another one. The owner was shown three drawings of that
+//     chart (only the first line down from each new high; a line for every lower swing high; several lines from
+//     the same high) and remembers the original as the second one. That is the default here.
 // Found by comparing the references with this rule (an inference, not something the owner said):
 //   - every reference joins two neighbouring swing highs, a swing high being the highest bar among the 12 bars
-//     on either side of it (two of the twenty references name the bar next to such a high, and three more need
-//     two peaks that are 0.03% apart to count as equal in height);
-//   - the line drawn for every reference starts at a swing high that is not lower than the one before it (for one
-//     of them only because that 0.03% pair counts as equal; one starts at the first swing high of its chart).
-//     None starts where another line of the same chart ends.
-// What is left open: whether the original also drew the lines that follow from the second point of a line (an
-// input here, off by default: a provisional choice), whether it joined neighbouring swing highs at all or drew
-// tangents from a top to later swing highs (the other two rules), and its exact settings.
+//     on either side of it (two of the twenty references name the bar next to such a high, and two more need
+//     two peaks that are 0.03% apart to count as equal in height).
+// What is left open: the exact settings of the original, and whether lines followed one another like that on every
+// chart: none of the references starts at the second point of another line of its chart, perhaps because the lines
+// that were written down start at major highs. An input switches the lines that follow off. The other two rules draw
+// tangents from a top to later swing highs.
 //
 indicator("Upper Wick Auto Trendline", shorttitle = "UW Trendline", overlay = true, max_lines_count = 500, max_labels_count = 500, max_bars_back = 5000)
 
@@ -29,13 +31,13 @@ string RULE_TOP   = "구간 최고점 접선"
 string RULE_SWING = "스윙 고점 접선"
 
 string GRP_RULE = "1. 규칙"
-string ruleInput = input.string(RULE_CHAIN, "두 점을 고르는 규칙", options = [RULE_CHAIN, RULE_TOP, RULE_SWING], group = GRP_RULE, tooltip = "연속 스윙 고점 연결: 스윙 고점이 높아졌다가 처음 낮아질 때, 높았던 스윙 고점과 그다음 스윙 고점을 잇습니다. 스윙 고점이 낮아질 때마다 잇게 하려면 '앞 선에서 이어지는 선도 그리기'를 켭니다.\n구간 최고점 접선: 최근 구간의 최고가 봉을 첫째 점으로 삼고, 그 뒤에 확정된 스윙 고점 중에서 선이 가장 완만해지는 봉을 둘째 점으로 삼습니다.\n스윙 고점 접선: 새 스윙 고점이 확정될 때마다 그 봉을 둘째 점으로 삼고, 그 앞의 고가 중에서 둘째 점까지 가장 가파르게 내려오는 봉을 첫째 점으로 삼습니다.\n어느 규칙에서나 한 번 그린 선은 옮기거나 지우지 않습니다.")
+string ruleInput = input.string(RULE_CHAIN, "두 점을 고르는 규칙", options = [RULE_CHAIN, RULE_TOP, RULE_SWING], group = GRP_RULE, tooltip = "연속 스윙 고점 연결: 새 스윙 고점이 바로 앞의 스윙 고점보다 낮을 때마다 두 스윙 고점을 잇습니다. 스윙 고점이 높아졌다가 처음 낮아질 때의 선만 그리려면 '앞 선에서 이어지는 선도 그리기'를 끕니다.\n구간 최고점 접선: 최근 구간의 최고가 봉을 첫째 점으로 삼고, 그 뒤에 확정된 스윙 고점 중에서 선이 가장 완만해지는 봉을 둘째 점으로 삼습니다.\n스윙 고점 접선: 새 스윙 고점이 확정될 때마다 그 봉을 둘째 점으로 삼고, 그 앞의 고가 중에서 둘째 점까지 가장 가파르게 내려오는 봉을 첫째 점으로 삼습니다.\n어느 규칙에서나 한 번 그린 선은 옮기거나 지우지 않습니다.")
 
 string GRP_CHAIN = "2. 연속 스윙 고점 연결"
 int chainLeftInput   = input.int(12, "왼쪽 봉 수", minval = 2, maxval = 100, group = GRP_CHAIN, tooltip = "스윙 고점은 왼쪽으로 이 개수만큼의 봉보다 고가가 높거나 같아야 합니다.")
 int chainRightInput  = input.int(12, "오른쪽 봉 수", minval = 3, maxval = 100, group = GRP_CHAIN, tooltip = "스윙 고점은 오른쪽으로 이 개수만큼의 봉보다 고가가 높아야 합니다. 따라서 선은 둘째 점 뒤로 이 개수만큼의 봉이 마감한 때에 그려집니다.")
 float toleranceInput = input.float(0.05, "같은 높이로 보는 고가 차이 (%)", minval = 0.0, maxval = 1.0, step = 0.01, group = GRP_CHAIN, tooltip = "두 봉우리의 고가 차이가 이 비율 이하이면 두 봉우리를 같은 높이로 봅니다. 봉우리는 고가가 왼쪽 2봉보다 높거나 같고 오른쪽 2봉보다 높은 봉입니다. 높이가 같은 봉우리가 뒤쪽 가까이(오른쪽 봉 수보다 2봉 적은 범위 안)에 있으면 앞 봉우리는 스윙 고점이 되지 않고, 나중 봉우리만 스윙 고점이 될 수 있습니다. 다만 나중 봉우리의 왼쪽 봉 수 범위 안에 그 봉우리보다 고가가 높은 봉(봉우리가 아닌 봉)이나 이 비율을 넘게 높은 봉우리가 있으면, 앞 봉우리가 그대로 스윙 고점이 될 수 있습니다. 바로 앞의 스윙 고점과 높이가 같은 스윙 고점은 낮아진 것으로 보지 않으므로, 그 스윙 고점을 둘째 점으로 하는 선은 그리지 않습니다. 그 스윙 고점이 다음 선의 첫째 점이 될 수는 있습니다. 봉우리가 아닌 봉은 ta.pivothigh()와 똑같이 비교합니다. 0으로 두면 스윙 고점이 ta.pivothigh()의 결과와 같아집니다.")
-bool everyLinkInput  = input.bool(false, "앞 선에서 이어지는 선도 그리기", group = GRP_CHAIN, tooltip = "끄면 스윙 고점이 높아졌다가 처음 낮아질 때에만 선을 그립니다. 곧 새 스윙 고점이 바로 앞의 스윙 고점보다 낮고, 그 앞의 스윙 고점은 자기 앞의 스윙 고점보다 낮지 않을 때입니다. 스윙 고점이 잇달아 낮아지는 동안에는 새 선을 그리지 않습니다.\n켜면 스윙 고점이 바로 앞의 스윙 고점보다 낮을 때마다 선을 그립니다. 그래서 한 선의 둘째 점에서 다음 선이 이어집니다.")
+bool everyLinkInput  = input.bool(true, "앞 선에서 이어지는 선도 그리기", group = GRP_CHAIN, tooltip = "켜면 새 스윙 고점이 바로 앞의 스윙 고점보다 낮을 때마다 선을 그립니다. 그래서 스윙 고점이 잇달아 낮아지는 동안에는 한 선의 둘째 점에서 다음 선이 이어집니다.\n끄면 스윙 고점이 높아졌다가 처음 낮아질 때에만 선을 그립니다. 곧 새 스윙 고점이 바로 앞의 스윙 고점보다 낮고, 그 바로 앞의 스윙 고점은 그보다 앞의 스윙 고점보다 낮지 않을 때입니다. 스윙 고점이 잇달아 낮아지는 동안에는 새 선을 그리지 않습니다.")
 
 string GRP_TANGENT = "3. 접선 규칙 두 가지"
 int windowInput   = input.int(100, "구간 최고점 접선: 구간 길이 (봉)", minval = 2, maxval = 4800, group = GRP_TANGENT, tooltip = "현재 봉을 포함한 최근 봉 개수입니다. 이 구간에서 고가가 가장 높은 봉이 첫째 점입니다.")
@@ -64,9 +66,9 @@ int asOfInput     = input.time(timestamp("2024-09-09T00:00:00+00:00"), "기준 �
 // so a bar that is still forming never adds a swing high.
 
 // "Consecutive swing highs" rule: a confirmed swing high is joined to the swing high before it when it is the lower
-// of the two and that one is not itself lower than the swing high before it. So there is one line down from each
-// new high, and none while the swing highs keep falling. With `everyLink` on, every swing high that is lower than
-// the one before it gets its line, and lines follow one another from second point to first point.
+// of the two. So lines follow one another from second point to first point while the swing highs keep falling. With
+// `everyLink` off, the line is drawn only when that earlier swing high is not itself lower than the one before it:
+// one line down from each new high, and none while the swing highs keep falling.
 // The swing highs are those of ta.pivothigh(high, left, right), except where two peaks are within `tolerance`
 // percent of each other: such peaks count as equal in height, the earlier one is not a swing high when the later
 // one is a strong peak (defined below) among the `right` - PEAK bars after it, and a swing high equal to the one
