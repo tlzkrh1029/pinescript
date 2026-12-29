@@ -1,0 +1,296 @@
+//@version=6
+//
+// Upper Wick Auto Trendline
+//
+// Rebuilt from twenty reference lines (symbol, timeframe and the dates of the two anchors) and from what its
+// owner remembers of the lines: all that is left of a script whose source was lost. README.md lists the references
+// and how each rule was tested.
+//
+// Known from the owner:
+//   - both anchors are bar highs;
+//   - on any timeframe the original painted two pairs of things. One was a pair of vertical lines ("two pillars")
+//     from the two highs down to the bottom of the chart, which its settings could switch on and off. The other, drawn
+//     independently of it, was a segment between the two highs and dots that carried it on to the right. The dots bent
+//     down on a logarithmic chart and were straight on a linear one. The colour was a setting. There were no slope
+//     labels and no "H" or "L" letters;
+//   - the endless lines to the right were not part of it: the owner drew them over the segments with the trend line
+//     tool of the chart. An input draws them here;
+//   - later highs did not move the lines, and past lines stayed on the chart with their pillars and segments;
+//   - on the daily chart of CRYPTO:BTCUSD in 2024 every lower swing high got a line from the swing high before it,
+//     so that a line could start at the second point of another one. The owner was shown three drawings of that
+//     chart (only the first line down from each new high; a line for every lower swing high; several lines from
+//     the same high) and remembers the original as the second one. That is the default here.
+// Found by comparing the references with this rule (an inference, not something the owner said):
+//   - every reference joins two neighbouring swing highs, a swing high being the highest bar among the 12 bars
+//     on either side of it (two of the twenty references name the bar next to such a high, and two more need
+//     two peaks that are 0.03% apart to count as equal in height).
+// What is left open:
+//   - the exact settings of the original;
+//   - how far its dots went, and whether those of past lines stayed as well. In a sketch that the owner drew from
+//     memory they cover some 50 bars, the default here. By the owner's account the sketch shows that the dots bend
+//     on a logarithmic chart, not by how much;
+//   - whether lines followed one another like that on every chart: none of the references starts at the second point of
+//     another line of its chart, perhaps because the lines that were written down start at major highs. An input
+//     switches the lines that follow off.
+// The other two rules draw tangents from a top to later swing highs.
+//
+indicator("Upper Wick Auto Trendline", shorttitle = "UW Trendline", overlay = true, max_lines_count = 500, max_labels_count = 500, max_polylines_count = 100, max_bars_back = 5000)
+
+//Inputs
+string RULE_CHAIN = "연속 스윙 고점 연결"
+string RULE_TOP   = "구간 최고점 접선"
+string RULE_SWING = "스윙 고점 접선"
+
+string GRP_RULE = "1. 규칙"
+string ruleInput = input.string(RULE_CHAIN, "두 점을 고르는 규칙", options = [RULE_CHAIN, RULE_TOP, RULE_SWING], group = GRP_RULE, tooltip = "연속 스윙 고점 연결: 새 스윙 고점이 바로 앞의 스윙 고점보다 낮을 때마다 두 스윙 고점을 잇습니다. 스윙 고점이 높아졌다가 처음 낮아질 때의 선만 그리려면 '앞 선에서 이어지는 선도 그리기'를 끕니다.\n구간 최고점 접선: 최근 구간의 최고가 봉을 첫째 점으로 삼고, 그 뒤에 확정된 스윙 고점 중에서 선이 가장 완만해지는 봉을 둘째 점으로 삼습니다.\n스윙 고점 접선: 새 스윙 고점이 확정될 때마다 그 봉을 둘째 점으로 삼고, 그 앞의 고가 중에서 둘째 점까지 가장 가파르게 내려오는 봉을 첫째 점으로 삼습니다.\n어느 규칙에서나 이미 그린 선분과 기둥은 새 선이 그려져도 옮기거나 지우지 않습니다. 다만 선의 개수가 '남겨 둘 선의 최대 개수'를 넘으면 가장 오래된 선부터 지웁니다.")
+
+string GRP_CHAIN = "2. 연속 스윙 고점 연결"
+int chainLeftInput   = input.int(12, "왼쪽 봉 수", minval = 2, maxval = 100, group = GRP_CHAIN, tooltip = "스윙 고점은 왼쪽으로 이 개수만큼의 봉보다 고가가 높거나 같아야 합니다.")
+int chainRightInput  = input.int(12, "오른쪽 봉 수", minval = 3, maxval = 100, group = GRP_CHAIN, tooltip = "스윙 고점은 오른쪽으로 이 개수만큼의 봉보다 고가가 높아야 합니다. 따라서 선은 둘째 점 뒤로 이 개수만큼의 봉이 마감한 때에 그려집니다.")
+float toleranceInput = input.float(0.05, "같은 높이로 보는 고가 차이 (%)", minval = 0.0, maxval = 1.0, step = 0.01, group = GRP_CHAIN, tooltip = "두 봉우리의 고가 차이가 이 비율 이하이면 두 봉우리를 같은 높이로 봅니다. 봉우리는 고가가 왼쪽 2봉보다 높거나 같고 오른쪽 2봉보다 높은 봉입니다. 높이가 같은 봉우리가 뒤쪽 가까이(오른쪽 봉 수보다 2봉 적은 범위 안)에 있으면 앞 봉우리는 스윙 고점이 되지 않고, 나중 봉우리만 스윙 고점이 될 수 있습니다. 다만 나중 봉우리의 왼쪽 봉 수 범위 안에 그 봉우리보다 고가가 높은 봉(봉우리가 아닌 봉)이나 이 비율을 넘게 높은 봉우리가 있으면, 앞 봉우리가 그대로 스윙 고점이 될 수 있습니다. 바로 앞의 스윙 고점과 높이가 같은 스윙 고점은 낮아진 것으로 보지 않으므로, 그 스윙 고점을 둘째 점으로 하는 선은 그리지 않습니다. 그 스윙 고점이 다음 선의 첫째 점이 될 수는 있습니다. 봉우리가 아닌 봉은 ta.pivothigh()와 똑같이 비교합니다. 0으로 두면 스윙 고점이 ta.pivothigh()의 결과와 같아집니다.")
+bool everyLinkInput  = input.bool(true, "앞 선에서 이어지는 선도 그리기", group = GRP_CHAIN, tooltip = "켜면 새 스윙 고점이 바로 앞의 스윙 고점보다 낮을 때마다 선을 그립니다. 그래서 스윙 고점이 잇달아 낮아지는 동안에는 한 선의 둘째 점에서 다음 선이 이어집니다.\n끄면 스윙 고점이 높아졌다가 처음 낮아질 때에만 선을 그립니다. 곧 새 스윙 고점이 바로 앞의 스윙 고점보다 낮고, 그 바로 앞의 스윙 고점은 그보다 앞의 스윙 고점보다 낮지 않을 때입니다. 스윙 고점이 잇달아 낮아지는 동안에는 새 선을 그리지 않습니다.")
+
+string GRP_TANGENT = "3. 접선 규칙 두 가지"
+int windowInput   = input.int(100, "구간 최고점 접선: 구간 길이 (봉)", minval = 2, maxval = 4800, group = GRP_TANGENT, tooltip = "현재 봉을 포함한 최근 봉 개수입니다. 이 구간에서 고가가 가장 높은 봉이 첫째 점입니다.")
+int leftInput     = input.int(3, "스윙 고점: 왼쪽 봉 수", minval = 1, maxval = 50, group = GRP_TANGENT, tooltip = "두 접선 규칙에서 스윙 고점은 왼쪽으로 이 개수만큼의 봉보다 고가가 높거나 같아야 합니다.")
+int rightInput    = input.int(3, "스윙 고점: 오른쪽 봉 수", minval = 1, maxval = 50, group = GRP_TANGENT, tooltip = "두 접선 규칙에서 스윙 고점은 오른쪽으로 이 개수만큼의 봉보다 고가가 높아야 합니다. 따라서 스윙 고점은 이 개수만큼의 봉이 마감한 뒤에 확정됩니다.")
+int lookbackInput = input.int(500, "스윙 고점 접선: 첫째 점 탐색 구간 (봉)", minval = 1, maxval = 4800, group = GRP_TANGENT, tooltip = "둘째 점 앞의 이 개수만큼의 봉 안에서 첫째 점을 찾습니다.")
+
+string GRP_VIEW = "4. 표시"
+string EXTEND_ALL  = "모든 선"
+string EXTEND_LAST = "가장 최근 선만"
+string EXTEND_NONE = "연장하지 않음"
+color colorInput      = input.color(#FF9800, "색상", group = GRP_VIEW, tooltip = "기둥, 선분, 연장점, 표식에 함께 적용됩니다. 반투명한 색을 고르면, 여러 선이 함께 쓰는 점의 기둥은 겹쳐서 다른 기둥보다 진하게 보일 수 있습니다.")
+bool showPillarsInput = input.bool(true, "기둥 한 쌍 표시", group = GRP_VIEW, tooltip = "선마다 두 점의 고가에서 차트의 아래쪽 끝까지 내려가는 수직선을 하나씩, 모두 두 개 표시합니다. 차트에 남아 있는 지나간 선의 기둥도 함께 표시합니다. 이 설정은 선분과 연장점의 표시 여부에는 영향을 주지 않습니다.")
+int pillarWidthInput  = input.int(3, "기둥 두께", minval = 1, maxval = 4, group = GRP_VIEW)
+bool showSegmentInput = input.bool(true, "선분과 연장점 표시", group = GRP_VIEW, tooltip = "두 점을 잇는 선분과, 그 선분을 오른쪽으로 이어 가는 연장점을 표시합니다. 이 설정은 기둥의 표시 여부에는 영향을 주지 않습니다.")
+int widthInput        = input.int(2, "선분 두께", minval = 1, maxval = 4, group = GRP_VIEW, tooltip = "두 점을 잇는 선분의 두께입니다. 선분을 오른쪽으로 연장하면 연장한 부분에도 적용됩니다.")
+int dotBarsInput      = input.int(50, "연장점을 그릴 봉 수", minval = 0, maxval = 500, group = GRP_VIEW, tooltip = "둘째 점에서 오른쪽으로 이 개수만큼의 봉까지 연장점을 찍습니다. 아직 생기지 않은 봉의 자리에도 미리 찍습니다. 0으로 두면 찍지 않습니다. 다음 선을 그릴 때에는, 앞 선의 연장점 가운데 다음 선의 둘째 점보다 오른쪽에 있는 점을 지웁니다.\n연장점의 가격은 봉마다 같은 금액(두 점의 고가 차이를 두 점 사이의 봉 수로 나눈 금액)만큼 낮아집니다. 그래서 연장점은 일반 눈금에서는 곧게 이어지고 로그 눈금에서는 아래로 휘어집니다. 두 점의 고가 차이가 작으면 로그 눈금에서도 거의 곧게 보입니다. 연장점의 가격이 둘째 점 고가의 절반보다 낮아지는 봉부터는 찍지 않습니다.")
+int dotSizeInput      = input.int(4, "연장점 크기", minval = 1, maxval = 8, group = GRP_VIEW)
+string extendInput    = input.string(EXTEND_NONE, "오른쪽으로 연장할 선", options = [EXTEND_ALL, EXTEND_LAST, EXTEND_NONE], group = GRP_VIEW, tooltip = "여기에서 고른 선의 선분을 오른쪽으로 끝없이 연장합니다. TradingView의 그리기 도구로 두 점을 잇는 추세선을 긋고 오른쪽 연장을 켠 것과 같습니다. '가장 최근 선만'을 고르면 새 선을 그릴 때 앞 선의 연장을 없앱니다. 연장한 선은 로그 눈금에서도 곧은 선이므로, 로그 눈금에서 휘어지는 연장점과는 다른 위치를 지납니다.\n이 설정은 연장점의 표시 여부에는 영향을 주지 않습니다. '선분과 연장점 표시'가 꺼져 있으면 연장한 선도 보이지 않습니다.")
+int maxLinesInput     = input.int(100, "남겨 둘 선의 최대 개수", minval = 1, maxval = 100, group = GRP_VIEW, tooltip = "선분 하나와 거기에 딸린 기둥, 연장점, 표식을 선 하나로 셉니다. 선이 이 개수를 넘으면 가장 오래된 선부터 딸린 것과 함께 지웁니다. 그 밖의 경우에는 이미 그린 선분과 기둥을 지우지 않습니다. 1로 정하면 가장 최근 선 하나만 표시합니다.\nTradingView에서는 지표 하나가 연장점을 100줄까지만 그릴 수 있으므로, 100까지 정할 수 있습니다.")
+bool showMarksInput   = input.bool(false, "두 점에 표식 표시", group = GRP_VIEW, tooltip = "두 점에 작은 원을 붙입니다. 원에 마우스를 올리면 그 봉의 날짜와 고가가 나타납니다.")
+
+string GRP_ASOF = "5. 과거 시점 확인"
+bool useAsOfInput = input.bool(false, "기준 시각까지만 계산", group = GRP_ASOF, tooltip = "켜면 기준 시각까지 마감한 봉만 사용합니다. 그 시점에 차트에 그려져 있던 선을 확인할 때 씁니다.")
+int asOfInput     = input.time(timestamp("2024-09-09T00:00:00+00:00"), "기준 시각", group = GRP_ASOF)
+
+//Anchor rules
+// Each function returns how many bars back the two anchors of its newest line are, or na while it has none, and
+// ignores every bar on which `active` is false. A swing high is at least as high as the `left` bars before it
+// and higher than the `right` bars after it, as in ta.pivothigh(). It counts once those `right` bars have closed,
+// so a bar that is still forming never adds a swing high.
+
+// "Consecutive swing highs" rule: a confirmed swing high is joined to the swing high before it when it is the lower
+// of the two. So lines follow one another from second point to first point while the swing highs keep falling. With
+// `everyLink` off, the line is drawn only when that earlier swing high is not itself lower than the one before it:
+// one line down from each new high, and none while the swing highs keep falling.
+// The swing highs are those of ta.pivothigh(high, left, right), except where two peaks are within `tolerance`
+// percent of each other: such peaks count as equal in height, the earlier one is not a swing high when the later
+// one is a strong peak (defined below) among the `right` - PEAK bars after it, and a swing high equal to the one
+// before it is "not lower". A peak is a bar that ta.pivothigh(high, PEAK, PEAK) reports; every other bar is
+// compared exactly. So the candidate, `right` bars back, is a swing high when
+//   - it is a peak, no ordinary bar among the `left` bars before it is higher, and no peak among them is higher by
+//     more than the tolerance (a "strong" peak);
+//   - every bar after it is lower, and no strong peak among them comes within the tolerance. The newest PEAK bars
+//     are not known to be peaks yet, so they are not counted.
+int PEAK = 2
+
+chainLine(int left, int right, float tolerance, bool everyLink, bool active) =>
+    var int   lastBar   = na        // the newest swing high
+    var float lastHigh  = na
+    var bool  lastLower = false     // whether it is lower than the swing high before it
+    var int aBar = na
+    var int bBar = na
+    float factor      = 1 + tolerance / 100
+    float candidate   = high[right]
+    float pivot       = ta.pivothigh(high, PEAK, PEAK)          // the high of the bar PEAK bars back if that bar is a pivot, else na
+    float peak        = bar_index >= 2 * PEAK ? pivot : na      // a bar with fewer than PEAK bars before it is not a peak
+    float peakHigh    = nz(peak)                                // 0 where that bar is not a peak (prices are positive)
+    float barHigh     = na(peak) ? nz(high[PEAK]) : 0.0         // 0 where it is one
+    float barsBefore  = ta.highest(barHigh, left)[1]            // the highest ordinary bar among the `left` bars before that bar
+    float peaksBefore = ta.highest(peakHigh, left)[1]           // the highest peak among them
+    float strong      = (not na(peak) and barsBefore <= peak and peaksBefore <= peak * factor) ? peak : 0.0
+    float after       = ta.highest(high, right)                 // the highest of the `right` bars after the candidate
+    float laterPeak   = ta.highest(strong, right - PEAK)        // the highest strong peak among them
+    bool isSwing = bar_index >= left + right and strong[right - PEAK] > 0 and after < candidate and laterPeak * factor < candidate
+    if active and isSwing and barstate.isconfirmed
+        bool lower = candidate * factor < lastHigh
+        if lower and (everyLink or not lastLower)
+            aBar := lastBar
+            bBar := bar_index - right
+        lastBar   := bar_index - right
+        lastHigh  := candidate
+        lastLower := lower
+    [bar_index - aBar, bar_index - bBar]
+
+// "Highest high" rule: the first anchor is the highest high of the last `window` bars (the most recent one on
+// ties). The second is the confirmed swing high after it to which the line falls least (the latest one on ties),
+// so no confirmed swing high is above the line. There is no line until a swing high is confirmed after the top.
+// A forming bar can become the top, and the result is then na until that bar has a swing high after it.
+topLine(int window, int left, int right, bool active) =>
+    var array<int>   queue      = array.new<int>()     // bar indices; their highs fall from the first to the last
+    var array<int>   swingBars  = array.new<int>()     // confirmed swing highs inside the window, oldest first
+    var array<float> swingHighs = array.new<float>()
+    var int aBar = na
+    var int bBar = na
+    float swing = ta.pivothigh(high, left, right)
+    if active
+        // Sliding maximum: the first index in the queue is the window top.
+        while queue.size() > 0 and high[bar_index - queue.last()] <= high
+            queue.pop()
+        queue.push(bar_index)
+        while queue.first() <= bar_index - window
+            queue.shift()
+        if not na(swing) and barstate.isconfirmed
+            swingBars.push(bar_index - right)
+            swingHighs.push(swing)
+        while swingBars.size() > 0 and swingBars.first() <= bar_index - window
+            swingBars.shift()
+            swingHighs.shift()
+        int topBar = queue.first()
+        float topHigh = high[bar_index - topBar]
+        int secondBar = na
+        float flattest = na
+        if swingBars.size() > 0
+            for k = 0 to swingBars.size() - 1
+                int candidate = swingBars.get(k)
+                if candidate > topBar
+                    float slope = (swingHighs.get(k) - topHigh) / (candidate - topBar)
+                    if na(flattest) or slope >= flattest
+                        flattest := slope
+                        secondBar := candidate
+        aBar := na(secondBar) ? na : topBar
+        bBar := secondBar
+    [bar_index - aBar, bar_index - bBar]
+
+// "Swing high" rule: every confirmed swing high becomes a second anchor. Its first anchor is the bar, among the
+// `lookback` bars before it, from which the line falls most steeply (the nearer one on ties), so no high between
+// the anchors is above the line. A swing high with no higher high before it is skipped: the line must descend.
+swingLine(int left, int right, int lookback, bool active) =>
+    var int aBar = na
+    var int bBar = na
+    float swing = ta.pivothigh(high, left, right)
+    if active and not na(swing) and barstate.isconfirmed
+        int count = math.min(lookback, bar_index - right)
+        float steepest = 0.0
+        int anchorBar = na
+        if count >= 1
+            for i = 1 to count
+                float slope = (swing - high[right + i]) / i
+                if slope < steepest
+                    steepest := slope
+                    anchorBar := bar_index - right - i
+        if not na(anchorBar)
+            aBar := anchorBar
+            bBar := bar_index - right
+    [bar_index - aBar, bar_index - bBar]
+
+//Marker tooltips
+weekdayName(int t) =>
+    switch dayofweek(t, syminfo.timezone)
+        dayofweek.sunday    => "Sun"
+        dayofweek.monday    => "Mon"
+        dayofweek.tuesday   => "Tue"
+        dayofweek.wednesday => "Wed"
+        dayofweek.thursday  => "Thu"
+        dayofweek.friday    => "Fri"
+        => "Sat"
+
+markTip(string name, int offset) =>
+    int t = time[offset]
+    name + " · " + weekdayName(t) + " " + str.format_time(t, "dd MMM yy", syminfo.timezone) + "\n고가 " + str.tostring(high[offset], format.mintick)
+
+//The newest line of the selected rule
+// With "기준 시각까지만 계산" only bars that had closed by that time are used.
+bool inScope = not useAsOfInput or time_close <= asOfInput
+[chainA, chainB] = chainLine(chainLeftInput, chainRightInput, toleranceInput, everyLinkInput, inScope)
+[topA, topB]     = topLine(windowInput, leftInput, rightInput, inScope)
+[swingA, swingB] = swingLine(leftInput, rightInput, lookbackInput, inScope)
+int wantA    = ruleInput == RULE_CHAIN ? chainA : ruleInput == RULE_TOP ? topA : swingA
+int wantB    = ruleInput == RULE_CHAIN ? chainB : ruleInput == RULE_TOP ? topB : swingB
+int wantABar = bar_index - wantA
+int wantBBar = bar_index - wantB
+
+//Drawing
+// Two things are drawn for a line, each with a switch of its own: a pair of vertical lines ("pillars") from its two
+// highs, and a segment between the highs with a row of dots that carries it on to the right.
+
+// A vertical line from the high of a bar down to the bottom of the chart. With extend.right a line is a ray that starts
+// at its first point and runs through the second, which is the low of the same bar. Both points are prices of the bar,
+// so the ray adds no far-off price to the chart. A bar without a range gets a second point just below its high, because
+// a line between two equal points is not displayed.
+pillar(int bar, float top, float bottom) =>
+    line.new(bar, top, bar, bottom < top ? bottom : top * 0.999, extend = extend.right, color = colorInput, width = pillarWidthInput)
+
+// The dots that carry the segment between two highs on to the right, over the `bars` bars after its second point: a
+// dotted polyline with a point at every bar, or na when there is no room for one. The price changes by the same amount
+// from bar to bar as it does between the highs, so the row is straight on a linear chart and bends down on a logarithmic
+// one. It ends where it would fall below half of the second high: the dots of a steep line would otherwise run far below
+// the bars, and a price scale that makes room for them would squeeze the bars.
+dotRow(int bar1, float high1, int bar2, float high2, int bars) =>
+    array<chart.point> points = array.new<chart.point>()
+    float perBar = (high2 - high1) / (bar2 - bar1)
+    if bars > 0
+        for k = 0 to bars
+            float price = high2 + perBar * k
+            if price / high2 < 0.5
+                break
+            points.push(chart.point.from_index(bar2 + k, price))
+    points.size() < 2 ? na : polyline.new(points, line_color = colorInput, line_style = line.style_dotted, line_width = dotSizeInput)
+
+// A line is drawn at the close of the bar on which the rule first names its two points. Its segment and its pillars are
+// not moved or removed afterwards: not when the rule goes on to other points, and not when price crosses them. Its dots
+// are cut short when the next line is drawn, at the second point of that line, so rows of dots do not overlap. Only the
+// "highest high" rule can go back to earlier points: then the whole row of the line before goes, and the new row can lie
+// over those of older lines. The oldest line goes, with all that belongs to it, to make room once there are
+// `maxLinesInput` lines. A forming bar draws nothing, so no line appears and vanishes again while a bar is in progress.
+// A line whose first point is 5000 or more bars back is skipped, so that no history reference goes past the 5000 bars of
+// `max_bars_back`.
+// What is switched off is na in these arrays.
+var array<line>     trendLines  = array.new<line>()        // one segment for each line, oldest line first
+var array<line>     pillars     = array.new<line>()        // two for each line
+var array<polyline> dotRows     = array.new<polyline>()    // one for each line
+var array<label>    anchorMarks = array.new<label>()       // two for each line
+// Anchors of the newest line on the chart (bar indices and highs)
+var int   aIndex = na
+var float aHigh  = na
+var int   bIndex = na
+var float bHigh  = na
+
+if barstate.isconfirmed and not na(wantA) and wantA < 5000 and (na(aIndex) or aIndex != wantABar or bIndex != wantBBar)
+    if showSegmentInput and trendLines.size() > 0
+        if extendInput == EXTEND_LAST
+            trendLines.last().set_extend(extend.none)
+        if wantBBar < bIndex + dotBarsInput
+            polyline.delete(dotRows.pop())
+            dotRows.push(dotRow(aIndex, aHigh, bIndex, bHigh, wantBBar - bIndex))
+    if trendLines.size() >= maxLinesInput
+        line.delete(trendLines.shift())
+        line.delete(pillars.shift())
+        line.delete(pillars.shift())
+        polyline.delete(dotRows.shift())
+        label.delete(anchorMarks.shift())
+        label.delete(anchorMarks.shift())
+    aIndex := wantABar
+    aHigh  := high[wantA]
+    bIndex := wantBBar
+    bHigh  := high[wantB]
+    trendLines.push(showSegmentInput ? line.new(aIndex, aHigh, bIndex, bHigh, extend = extendInput == EXTEND_NONE ? extend.none : extend.right, color = colorInput, width = widthInput) : na)
+    dotRows.push(showSegmentInput ? dotRow(aIndex, aHigh, bIndex, bHigh, dotBarsInput) : na)
+    pillars.push(showPillarsInput ? pillar(aIndex, aHigh, low[wantA]) : na)
+    pillars.push(showPillarsInput ? pillar(bIndex, bHigh, low[wantB]) : na)
+    anchorMarks.push(showMarksInput ? label.new(aIndex, aHigh, "", style = label.style_circle, size = size.tiny, color = colorInput, tooltip = markTip("첫째 점", wantA)) : na)
+    anchorMarks.push(showMarksInput ? label.new(bIndex, bHigh, "", style = label.style_circle, size = size.tiny, color = colorInput, tooltip = markTip("둘째 점", wantB)) : na)
+
+//Data Window values of the newest line
+// Where the line runs beyond its two points: the first value is the one the dots follow, on any price scale. The
+// second is that of an endless line on a logarithmic chart, where it is straight on the screen and parts from the dots
+// (on a linear chart the endless line has the first value as well).
+float progress = na(aIndex) ? na : (bar_index - aIndex) * 1.0 / (bIndex - aIndex)
+plot(aHigh + (bHigh - aHigh) * progress, "가장 최근 선의 현재 값 (연장점, 일반 눈금의 연장선)", display = display.data_window)
+plot(aHigh * math.pow(bHigh / aHigh, progress), "가장 최근 선의 현재 값 (로그 눈금의 연장선)", display = display.data_window)
+plot(na(aIndex) ? na : bar_index - aIndex, "첫째 점까지 봉 수", display = display.data_window)
+plot(na(bIndex) ? na : bar_index - bIndex, "둘째 점까지 봉 수", display = display.data_window)
+plot(aHigh, "첫째 점 고가", display = display.data_window)
+plot(bHigh, "둘째 점 고가", display = display.data_window)
