@@ -6,7 +6,8 @@
     python upper-wick-trendline/verify.py BARS.json [MORE.json ...] --harness OUT.pine   # script + checks for TradingView
     python upper-wick-trendline/verify.py BARS.json [MORE.json ...] --harness-inputs OUT.pine   # the same for changed inputs
     python upper-wick-trendline/verify.py BARS.json [MORE.json ...] --harness-scaled OUT.pine   # the same for low prices
-    (--tolerance PERCENT and --first-only change the first three; --chart SYMBOL the last three; --only FIRST LAST is for --harness)
+    python upper-wick-trendline/verify.py BARS.json [MORE.json ...] --harness-look OUT.pine     # the same for the drawings
+    (--tolerance PERCENT and --first-only change the first three; --chart SYMBOL the last four; --only FIRST LAST is for --harness)
 
 Each file holds daily bars: {"series": {SYMBOL: {"1D": {"t": [...], "h": [...]}}}}, t = bar open time in Unix
 seconds (UTC). For the table and --scan the files must together hold every symbol of REFERENCES, and for --harness
@@ -18,7 +19,7 @@ Higher timeframes are built from the daily bars the way TradingView builds them:
 1 January of each year, weeks start on Monday, and nW bars are counted from the first Monday of each year.
 chain_lines(), top_line() and swing_lines() mirror chainLine(), topLine() and swingLine() of the script, with the
 same tie rules and the same confirmation timing: every result is "as of the close of bar t", and a bar that is
-still forming is never used.
+still forming is never used. dot_row() mirrors dotRow(), the row of dots to the right of a line.
 """
 import argparse
 import bisect
@@ -34,7 +35,7 @@ CHAIN_LEFT, CHAIN_RIGHT, TOLERANCE = 12, 12, 0.05   # the script's defaults: "co
 EVERY_LINK = True                                   # its default: a line for every swing high lower than the one before it
 PEAK = 2                                            # bars on either side that make a bar a peak, as in the script
 WINDOW, LEFT, RIGHT, LOOKBACK = 100, 3, 3, 500      # the two tangent rules
-MAX_LINES = 250
+MAX_LINES, DOT_BARS = 100, 50                        # lines kept on the chart, bars covered by the dots of a line
 MOD = 1000003
 # --harness-inputs: the inputs that the run changes. On the default chart the compared values would differ if the
 # calculation ended one bar before or after this as-of time, or if one of the eight numbers stayed at its default.
@@ -46,6 +47,8 @@ CHANGED_WINDOW, CHANGED_LEFT, CHANGED_RIGHT, CHANGED_LOOKBACK = 60, 4, 2, 300   
 # or a few of them added up, so each result is the same "float" value in Pine and here.
 SCALED_SWING, SCALED_LOOKBACK, SCALED_KEPT = 12, 100, 7
 SCALES = (('p24', '/', 2.0 ** 24), ('p30', '/', 2.0 ** 30), ('p32', '/', 2.0 ** 32), ('p34', '/', 2.0 ** 34), ('x0625', '*', 0.625))
+# --harness-look: lines kept and bars covered by the dots in its second run, lines kept in its third and fourth.
+LOOK_KEPT, LOOK_DOT_BARS, LOOK_HALF = 5, 300, 7
 
 # Symbol, timeframe and the two anchors as they were written down (dates on which the bars open). One date is
 # read differently: the first anchor of the BINANCE:XRPUSD 1D line that ends on 6 May 2021 was written as
@@ -275,6 +278,25 @@ def swing_lines(H, left, right, lookback):
         if a is not None:
             out.append((a, b, b + right))
     return out
+
+
+def dot_row(H, a, b, bars):
+    """The dots that carry the line a -> b on to the right as [(bar, price)]: dotRow() of the script."""
+    points = []
+    per_bar = (H[b] - H[a]) / (b - a)
+    for k in range(bars + 1 if bars > 0 else 0):
+        price = H[b] + per_bar * k
+        if less(price / H[b], 0.5):
+            break
+        points.append((b + k, price))
+    return points if len(points) > 1 else []
+
+
+def dot_rows(H, lines, kept, bars):
+    """The rows of dots of the newest `kept` lines: each covers `bars` bars, or fewer when the next line has its second
+    point before that."""
+    ends = [min(bars, following[1] - line[1]) for line, following in zip(lines, lines[1:])] + [bars]
+    return [dot_row(H, line[0], line[1], end) for line, end in list(zip(lines, ends))[-kept:]]
 
 
 def top_windows(bars, b, window=WINDOW, left=LEFT, right=RIGHT):
@@ -709,11 +731,11 @@ plot(20.000000001 * pbOne < 20.000000003 * pbOne ? 1 : 0, "pb_old_ninthDigit")
 
 
 def harness_inputs(data, out, chart):
-    """Writes the script followed by a second check, for a run with eleven inputs changed: the lengths and the
-    tolerance of the three rules (CHANGED_...), only the bars that had closed by AS_OF are used, KEPT lines are kept
-    and only the newest line is extended. The section compares the three rules bar by bar, reads the lines and markers
-    back, and ends with probes of the language. Expected values are also printed for a second run of the same file,
-    with the default inputs except that the "highest high" rule draws."""
+    """Writes the script followed by a second check, for a run with twelve inputs changed: the lengths and the
+    tolerance of the three rules (CHANGED_...), only the bars that had closed by AS_OF are used, KEPT lines are kept,
+    only the newest line is extended and the markers are on. The section compares the three rules bar by bar, reads the
+    lines and markers back, and ends with probes of the language. Expected values are also printed for a second run of
+    the same file, with the default inputs except that the "highest high" rule draws and the markers are on."""
     symbol, timeframe = chart
     bars = data.bars(symbol, timeframe)
     highs = bars.h[:bars.closed]
@@ -732,8 +754,9 @@ def harness_inputs(data, out, chart):
     sums = {rule: checksum(pairs[t] for t in frozen) for rule, pairs in by_bar.items()}
     oldest, newest = drawn[-KEPT:][0], drawn[-1]
     kept = len(drawn[-KEPT:])
-    # The same file serves a second run, with the default inputs except the rule: the "highest high" rule draws. A
-    # line is drawn whenever that rule names two points other than those of the newest line, also points it named before.
+    # The same file serves a second run, with the default inputs except the rule and the markers: the "highest high" rule
+    # draws. A line is drawn whenever that rule names two points other than those of the newest line, also points it named
+    # before.
     top_default = top_by_bar(highs, WINDOW, LEFT, RIGHT)
     swing_default = newest_by_bar(swing_lines(highs, LEFT, RIGHT, LOOKBACK), bars.closed)
     top_drawn = []                                                   # [(a, b, bar at whose close the line is drawn)]
@@ -797,7 +820,7 @@ plot(cs2Drawn, "chk2_csDrawn")
 plot(cs2Top, "chk2_csTop")
 plot(cs2Swing, "chk2_csSwing")
 plot(trendLines.size(), "chk2_lineCount")
-plot(anchorMarks.size(), "chk2_markCount")
+plot(label.all.size(), "chk2_markCount")
 plot(firstX1, "chk2_firstX1")
 plot(firstX2, "chk2_firstX2")
 plot(firstY1, "chk2_firstY1")
@@ -814,11 +837,11 @@ plot(lastMarkY, "chk2_lastMarkY")
 """ % (bars.closed - 1)                                              # the last bar that had closed in the files
     Path(out).write_text(text + PROBES, encoding='utf-8')
 
-    print('wrote %s: run it on %s %s with eleven inputs changed and compare the chk2_* plots of the last bar' % (out, symbol, timeframe))
+    print('wrote %s: run it on %s %s with twelve inputs changed and compare the chk2_* plots of the last bar' % (out, symbol, timeframe))
     print('    inputs: "왼쪽 봉 수" %d, "오른쪽 봉 수" %d, "같은 높이로 보는 고가 차이 (%%)" %s,' % CHANGED_CHAIN)
     print('            "구간 최고점 접선: 구간 길이 (봉)" %d, "스윙 고점: 왼쪽 봉 수" %d, "스윙 고점: 오른쪽 봉 수" %d, "스윙 고점 접선: 첫째 점 탐색 구간 (봉)" %d,'
           % (CHANGED_WINDOW, CHANGED_LEFT, CHANGED_RIGHT, CHANGED_LOOKBACK))
-    print('            "오른쪽으로 연장할 선" "가장 최근 선만", "남겨 둘 선의 최대 개수" %d,' % KEPT)
+    print('            "오른쪽으로 연장할 선" "가장 최근 선만", "남겨 둘 선의 최대 개수" %d, "두 점에 표식 표시" on,' % KEPT)
     print('            "기준 시각까지만 계산" on, "기준 시각" %s 00:00 UTC (%d)' % (AS_OF, unix(AS_OF) * 1000))
     print('    chk2_csDrawn %d, chk2_csTop %d, chk2_csSwing %d, on bar %d and on every bar after it'
           % (sums['Drawn'], sums['Top'], sums['Swing'], bars.closed - 1))
@@ -829,13 +852,13 @@ plot(lastMarkY, "chk2_lastMarkY")
               % (which, a, which, b, which, highs[a], which, highs[b], name(bars.t[a]), name(bars.t[b]), note))
     print('    chk2_firstMarkX %d, chk2_firstMarkY %s, chk2_lastMarkX %d, chk2_lastMarkY %s (the first point of the oldest line, the second point of the newest)'
           % (oldest[0], highs[oldest[0]], newest[1], highs[newest[1]]))
-    print('    chk2_lastPrice = the first plot of the script ("가장 최근 선의 현재 값 (일반 눈금)") on every bar, up to the last digits of a "float"')
+    print('    chk2_lastPrice = the first plot of the script ("가장 최근 선의 현재 값 (연장점, 일반 눈금의 연장선)") on every bar, up to the last digits of a "float"')
     print('    the plots of the script on bar N: %s and %s as the two highs, N - %d and N - %d as the bars back'
           % (highs[newest[0]], highs[newest[1]], newest[0], newest[1]))
     if top_kept:
         last = bars.closed - 1
-        print('    a second run of the same file, with the default inputs except "두 점을 고르는 규칙" "구간 최고점 접선": compare the plots of bar %d,' % last)
-        print('    the last bar that had closed in the local files (bars that closed later can add lines)')
+        print('    a second run of the same file, with the default inputs except "두 점을 고르는 규칙" "구간 최고점 접선" and "두 점에 표식 표시" on:')
+        print('    compare the plots of bar %d, the last bar that had closed in the local files (bars that closed later can add lines)' % last)
         print('      chk2_csDrawn %d, chk2_csTop %d, chk2_csSwing %d' % (top_sums['Drawn'], top_sums['Top'], top_sums['Swing']))
         print('      chk2_lineCount %d, chk2_markCount %d (the rule draws %d lines)' % (len(top_kept), 2 * len(top_kept), len(top_drawn)))
         for which, (a, b, _), note in (('first', top_kept[0], 'the oldest line that is kept'), ('last', top_kept[-1], 'the newest line')):
@@ -890,7 +913,7 @@ def with_source(text):
 def harness_scaled(data, out, chart):
     """Writes a copy of the script whose three rule functions take the series they read, followed by a third check:
     the functions are run on the highs multiplied by small factors, where the comparison tolerance of the language
-    decides, and the lines drawn with seven inputs changed (the "swing high" rule and no markers) are read back."""
+    decides, and the lines drawn with five inputs changed (the "swing high" rule draws) are read back."""
     symbol, timeframe = chart
     bars = data.bars(symbol, timeframe)
     highs = bars.h[:bars.closed]
@@ -949,7 +972,7 @@ if bar_index <= %d
     int got3B = na(bIndex) ? -1 : bIndex
     cs3Drawn := (cs3Drawn * 31 + (got3A + 2) * 1009 + (got3B + 2)) %% 1000003
     lines3 := trendLines.size()
-    marks3 := anchorMarks.size()
+    marks3 := label.all.size()
     if trendLines.size() > 0
         line first3 = trendLines.first()
         line last3 = trendLines.last()
@@ -1001,10 +1024,10 @@ plot(%(t)sSwing, "chk3_%(t)s_swing")
     Path(out).write_text(text, encoding='utf-8')
 
     kept = lines[-SCALED_KEPT:]
-    print('wrote %s: run it on %s %s with seven inputs changed and compare the chk3_* plots of the last bar' % (out, symbol, timeframe))
+    print('wrote %s: run it on %s %s with five inputs changed and compare the chk3_* plots of the last bar' % (out, symbol, timeframe))
     print('    inputs: "두 점을 고르는 규칙" "스윙 고점 접선", "스윙 고점: 왼쪽 봉 수" %d, "스윙 고점: 오른쪽 봉 수" %d, "스윙 고점 접선: 첫째 점 탐색 구간 (봉)" %d,'
           % (SCALED_SWING, SCALED_SWING, SCALED_LOOKBACK))
-    print('            "오른쪽으로 연장할 선" "연장하지 않음", "남겨 둘 선의 최대 개수" %d, "두 점에 표식 표시" off' % SCALED_KEPT)
+    print('            "남겨 둘 선의 최대 개수" %d' % SCALED_KEPT)
     print('    chk3_csChain %d, chk3_csTop %d, chk3_csSwing %d, chk3_csDrawn %d, on bar %d and on every bar after it'
           % (main['Chain'], main['Top'], main['Swing'], main['Swing'], count - 1))
     print('    chk3_lineCount %d, chk3_markCount 0 (the rule draws %d lines with these inputs)' % (len(kept), len(lines)))
@@ -1021,6 +1044,129 @@ plot(%(t)sSwing, "chk3_%(t)s_swing")
     print('    * %d of these %d values would be different if the operators compared the values as they are' % (different, 4 * len(expected)))
 
 
+def with_row_log(text):
+    """A copy of the script whose dotRow() also writes down the points it hands to polyline.new(), because a polyline
+    cannot be read back. The two arrays follow `dotRows`: an entry leaves them when its row is deleted."""
+    def swap(old, new):
+        nonlocal text
+        assert text.count(old) == 1, 'the script has changed: %r is there %d times' % (old, text.count(old))
+        text = text.replace(old, new)
+    swap('//Drawing\n', """// ===== added by verify.py: the points of each row in `dotRows` (how many, and the sum of their bars and prices) =====
+var array<int>   lkCounts = array.new<int>()
+var array<float> lkSums   = array.new<float>()
+
+//Drawing
+""")
+    swap('    points.size() < 2 ? na : polyline.new(', """    float lkTotal = 0.0
+    for point in points
+        lkTotal += point.index + point.price
+    lkCounts.push(points.size())
+    lkSums.push(lkTotal)
+    points.size() < 2 ? na : polyline.new(""")
+    swap('            polyline.delete(dotRows.pop())\n', """            polyline.delete(dotRows.pop())
+            lkCounts.pop()
+            lkSums.pop()
+""")
+    swap('        polyline.delete(dotRows.shift())\n', """        polyline.delete(dotRows.shift())
+        if showSegmentInput
+            lkCounts.shift()
+            lkSums.shift()
+""")
+    return text
+
+
+def harness_look(data, out, chart):
+    """Writes the script followed by a check of what it draws, for five runs of the same file: with the default inputs;
+    with LOOK_KEPT lines kept, the dots over LOOK_DOT_BARS bars, the newest line extended and the markers on; with
+    LOOK_HALF lines kept and only the vertical lines, or only the segments; and with the "tangents to swing highs" rule,
+    which has as many rows of dots on the chart as TradingView allows. Lines are read back, objects are counted on the
+    chart, and for the dots the section reports the points that the script handed to polyline.new()."""
+    symbol, timeframe = chart
+    bars = data.bars(symbol, timeframe)
+    highs = bars.h[:bars.closed]
+    lines = chain_lines(highs, CHAIN_LEFT, CHAIN_RIGHT, TOLERANCE, EVERY_LINK)
+    if not lines:
+        raise SystemExit('the default rule draws no line on %s %s: choose another chart' % (symbol, timeframe))
+    last = bars.closed - 1                                          # the last bar that had closed in the files
+
+    text = with_row_log(SCRIPT.read_text(encoding='utf-8'))
+    text += """
+// ===== check of the drawings: not part of the published script. The values stand still after the last bar that
+// had closed in the local files, so that they do not depend on the day of the run. =====
+var int lkDrawn = 0                    // lines drawn so far
+var int lkPairs = 0                    // of these, lines whose two vertical lines go from the two highs through the lows
+var int lkOldA = na
+var int lkOldB = na
+var int lkLines = 0                    // objects on the chart: segments and vertical lines, rows of dots, markers
+var int lkRows = 0
+var int lkMarks = 0
+var int lkSum = 0                      // the points of all the segments on the chart as one number, oldest line first
+var int lkDots = 0                     // points in all the rows of dots on the chart
+var int lkDotSum = 0                   // how many points each row has, as one number, oldest row first
+var float lkDotTotal = 0.0             // sum of the bars and prices of all these points
+if bar_index <= %d
+    if not na(aIndex) and (na(lkOldA) or lkOldA != aIndex or lkOldB != bIndex)
+        lkDrawn += 1
+        if showPillarsInput
+            line p = pillars.get(pillars.size() - 2)
+            line q = pillars.last()
+            float pLow = low[bar_index - aIndex]
+            float qLow = low[bar_index - bIndex]
+            bool pGood = p.get_x1() == aIndex and p.get_x2() == aIndex and p.get_y1() == aHigh and p.get_y2() == (pLow < aHigh ? pLow : aHigh * 0.999)
+            bool qGood = q.get_x1() == bIndex and q.get_x2() == bIndex and q.get_y1() == bHigh and q.get_y2() == (qLow < bHigh ? qLow : bHigh * 0.999)
+            lkPairs += pGood and qGood ? 1 : 0
+    lkOldA := aIndex
+    lkOldB := bIndex
+if bar_index == %d
+    lkLines := line.all.size()
+    lkRows := polyline.all.size()
+    lkMarks := label.all.size()
+    if showSegmentInput
+        for one in trendLines
+            lkSum := (lkSum * 31 + (one.get_x1() + 2) * 1009 + (one.get_x2() + 2)) %% 1000003
+    for count in lkCounts
+        lkDots += count
+        lkDotSum := (lkDotSum * 31 + count) %% 1000003
+    if lkSums.size() > 0
+        lkDotTotal := lkSums.sum()
+plot(bar_index, "look_barIndex")
+plot(lkDrawn, "look_drawn")
+plot(lkPairs, "look_pairs")
+plot(lkLines, "look_lines")
+plot(lkRows, "look_rows")
+plot(lkMarks, "look_marks")
+plot(lkSum, "look_sum")
+plot(lkDots, "look_dots")
+plot(lkDotSum, "look_dotSum")
+plot(lkDotTotal, "look_dotTotal")
+""" % (last, last)
+    Path(out).write_text(text, encoding='utf-8')
+
+    print('wrote %s: run it on %s %s and compare the look_* plots of the last bar (they stand still from bar %d on)' % (out, symbol, timeframe, last))
+    newest = '"오른쪽으로 연장할 선" "가장 최근 선만"'
+    tangents = swing_lines(highs, LEFT, RIGHT, LOOKBACK)
+    runs = (('the default inputs', lines, MAX_LINES, DOT_BARS, True, True, False),
+            ('"남겨 둘 선의 최대 개수" %d, "연장점을 그릴 봉 수" %d, %s, "두 점에 표식 표시" on' % (LOOK_KEPT, LOOK_DOT_BARS, newest),
+             lines, LOOK_KEPT, LOOK_DOT_BARS, True, True, True),
+            ('"남겨 둘 선의 최대 개수" %d, "선분과 연장점 표시" off, %s' % (LOOK_HALF, newest), lines, LOOK_HALF, 0, True, False, False),
+            ('"남겨 둘 선의 최대 개수" %d, "기둥 한 쌍 표시" off, "연장점을 그릴 봉 수" 0, %s' % (LOOK_HALF, newest), lines, LOOK_HALF, 0, False, True, False),
+            ('"두 점을 고르는 규칙" "스윙 고점 접선"', tangents, MAX_LINES, DOT_BARS, True, True, False))
+    for title, drawn, kept, dot_bars, pillars, segments, marks in runs:
+        shown = drawn[-kept:]
+        rows = dot_rows(highs, drawn, kept, dot_bars) if segments else []
+        counts = 0
+        for row in rows:
+            counts = (counts * 31 + len(row)) % 1000003
+        full = sum(len(row) == dot_bars + 1 for row in rows if row)
+        print('    run with %s:' % title)
+        print('      look_drawn %d, look_pairs %d, look_lines %d, look_rows %d, look_marks %d, look_sum %d'
+              % (len(drawn), len(drawn) if pillars else 0, len(shown) * (2 * pillars + segments), sum(bool(row) for row in rows),
+                 2 * len(shown) if marks else 0, checksum((a, b) for a, b, _ in shown) if segments else 0))
+        print('      look_dots %d, look_dotSum %d, look_dotTotal %.6f%s'
+              % (sum(map(len, rows)), counts, sum(x + y for row in rows for x, y in row),
+                 ' (%d rows of full length, %d shorter ones)' % (full, len(rows) - full) if any(rows) else ''))
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('bars', nargs='+', help='JSON files with daily bars')
@@ -1028,9 +1174,10 @@ if __name__ == '__main__':
     mode.add_argument('--scan', action='store_true', help='settings that keep the references')
     mode.add_argument('--lines', nargs=2, metavar=('SYMBOL', 'TIMEFRAME'), help='every line of the "consecutive swing highs" rule on one chart')
     mode.add_argument('--harness', metavar='OUT.pine', help='write the script with checks for TradingView')
-    mode.add_argument('--harness-inputs', metavar='OUT.pine', help='write the script with checks for a run with eleven inputs changed, and probes of the language')
-    mode.add_argument('--harness-scaled', metavar='OUT.pine', help='write a copy of the script with checks of the rules on prices scaled down, for a run with seven inputs changed')
-    parser.add_argument('--chart', default='BINANCE:SOLUSDT', help='daily chart for the bar-by-bar check of the three harness files; '
+    mode.add_argument('--harness-inputs', metavar='OUT.pine', help='write the script with checks for a run with twelve inputs changed, and probes of the language')
+    mode.add_argument('--harness-scaled', metavar='OUT.pine', help='write a copy of the script with checks of the rules on prices scaled down, for a run with five inputs changed')
+    mode.add_argument('--harness-look', metavar='OUT.pine', help='write the script with checks of what it draws, for five runs')
+    parser.add_argument('--chart', default='BINANCE:SOLUSDT', help='daily chart for the bar-by-bar check of the harness files; '
                         'the expected values hold only if the run calculates the chart from the first bar of the files (the run tool reports a limit of '
                         '5000 bars, but on 2026-12-29 it calculated all the 6205 daily bars of CRYPTO:BTCUSD), and --harness-inputs takes a '
                         'daily bar to close 24 hours after it opens')
@@ -1052,5 +1199,7 @@ if __name__ == '__main__':
         harness_inputs(bar_data, args.harness_inputs, (args.chart, '1D'))
     elif args.harness_scaled:
         harness_scaled(bar_data, args.harness_scaled, (args.chart, '1D'))
+    elif args.harness_look:
+        harness_look(bar_data, args.harness_look, (args.chart, '1D'))
     else:
         report(bar_data, args.tolerance, every_link)
