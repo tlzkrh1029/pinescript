@@ -16,9 +16,9 @@
 | `13x2` | 같은 계열·같은 방향의 서로 다른 출발점 2개가 같은 봉에서 13을 완성했습니다. 두 라벨을 하나로 모았습니다. |
 | `13r` | Combo 계열 카운트가 진행되는 동안 같은 방향 raw Setup 18 이상이 한 번이라도 관찰됐다는 주석입니다. |
 | `13rx2` | 동시 완성 출발점이 2개이며, 그중 적어도 하나에 `r` 조건이 있었습니다. 두 출발점 모두 `r`이라는 뜻은 아닙니다. |
-| 아주 작은 유색 `1`~`12` | 카운트다운의 중간 진행 숫자. 기본 설정에서는 숨깁니다. |
+| 아주 작은 유색 `1`\~`12` | 카운트다운의 중간 진행 숫자. 기본 설정에서는 숨깁니다. |
 | 아주 작은 `+8`, `+13` | 기본 카운트 조건은 통과했지만 추가 자격 조건을 통과하지 못해 해당 숫자를 보류했습니다. 기본 설정에서도 `+13`이 보일 수 있습니다. |
-| 작은 회색 `1`~`8` | Setup 중간 숫자. `Setup display | only 9`를 끄면 나타납니다. |
+| 작은 회색 `1`\~`8` | Setup 중간 숫자. `Setup display | only 9`를 끄면 나타납니다. |
 | 작은 유색 `x` | 일부 취소 경로의 표시. 기본 설정에서는 숨깁니다. 모든 출발점 교체를 이 문자로 표시하는 것은 아닙니다. |
 
 13의 색은 설정에서 바꿀 수 있습니다. 아래 설명은 기본 색 기준입니다. 위쪽 표시는 SELL 방향 카운트, 아래쪽 표시는 BUY 방향 카운트입니다. 방향명은 코드의 분류이며 그 자체가 주문이나 수익 보장은 아닙니다.
@@ -44,7 +44,7 @@ Setup은 종가를 4봉 전 종가와 비교하는 연속 카운트입니다. BU
 
 별표가 없는 실제 raw9은 그 시점에서 이 조건을 충족하지 않은 것입니다. 현재 구현은 9 이후에 perfection이 생겼다고 과거 9을 나중에 `9*`로 바꾸지 않습니다. 별표 유무는 카운트다운 시작을 걸러내는 조건으로 사용하지 않습니다. 출발점 정책이나 작은 Setup 거부 설정에 따라 새 카운트의 채택 여부는 별도로 결정됩니다.
 
-기본값 `Display raw Setup counts as repeated 1-9`가 켜져 있으면 내부 raw10~18을 다시 1~9로 표시합니다. 그래서 두 번째 9은 raw18, 세 번째 9은 raw27입니다. 이 반복 9은 새 Setup 9 출발점이 아니며 `9*`도 붙이지 않습니다. 회색 9의 툴팁에 있는 `raw` 숫자로 구별할 수 있습니다.
+기본값 `Display raw Setup counts as repeated 1-9`가 켜져 있으면 내부 raw10\~18을 다시 1\~9로 표시합니다. 그래서 두 번째 9은 raw18, 세 번째 9은 raw27입니다. 이 반복 9은 새 Setup 9 출발점이 아니며 `9*`도 붙이지 않습니다. 회색 9의 툴팁에 있는 `raw` 숫자로 구별할 수 있습니다.
 
 ## 3. 아주 작은 빨간 숫자가 보이는 이유
 
@@ -52,7 +52,7 @@ Setup은 종가를 4봉 전 종가와 비교하는 연속 카운트입니다. BU
 
 | 종류 | 표시가 생기는 조건 | 그 시점의 상태 |
 |---|---|---|
-| 빨강 `1`~`12` | `Show intermediate countdown numbers` 켜짐 | Sequential에서 해당 카운트를 실제로 채택했습니다. |
+| 빨강 `1`\~`12` | `Show intermediate countdown numbers` 켜짐 | Sequential에서 해당 카운트를 실제로 채택했습니다. |
 | 빨강 `+13` | 13의 기본 비교 통과, `13 vs 8` 자격 조건 실패 | 카운트는 12에 머물고 다음 적격 봉을 기다립니다. 완료 13이 아닙니다. |
 | 빨강 `+8` | 8의 기본 비교 통과, `8 vs 5` 자격 조건 실패 | 카운트는 7에 머뭅니다. 이 자격 조건은 기본값이 꺼져 있습니다. |
 
@@ -64,20 +64,20 @@ BUY의 13vs8은 13 후보 봉의 저가가 카운트 8봉의 종가 이하여야
 
 | 기본 색 / 약자 | 계열 | 기본 활성화 | 주요 차이 |
 |---|---|---|---|
-| 빨강 / `S` | Sequential | 켜짐 | 1~12는 종가를 2봉 전 꼬리 가격과 비교. 마지막 13은 기본적으로 시가 또는 종가를 허용합니다. |
+| 빨강 / `S` | Sequential | 켜짐 | 1\~12는 종가를 2봉 전 꼬리 가격과 비교. 마지막 13은 기본적으로 시가 또는 종가를 허용합니다. |
 | 주황 / `AS` | Aggressive Sequential | 꺼짐 | 종가 대신 저가·고가를 사용합니다. Sequential 계열의 추가 자격 조건을 별도 설정합니다. |
-| 보라 / `C` | Combo | 켜짐 | 진행 기준이 직전 채택 카운트봉의 종가입니다.1~10은 여러 비교를 함께 적용하고 11~13은 기본적으로 완화합니다. 마지막 13만 기본 Wick 후보입니다. |
-| 분홍 / `AC*` | Aggressive Combo 후보 | 켜짐 | 전 카운트가 꼬리 가격 기준이며 진행 기준도 직전 채택 꼬리입니다.1~10은 추가 비교,11~13은 기본 완화입니다. |
+| 보라 / `C` | Combo | 켜짐 | 진행 기준이 직전 채택 카운트봉의 종가입니다.1\~10은 여러 비교를 함께 적용하고 11\~13은 기본적으로 완화합니다. 마지막 13만 기본 Wick 후보입니다. |
+| 분홍 / `AC*` | Aggressive Combo 후보 | 켜짐 | 전 카운트가 꼬리 가격 기준이며 진행 기준도 직전 채택 꼬리입니다.1\~10은 추가 비교,11\~13은 기본 완화입니다. |
 
 BUY 비교는 낮은 가격 쪽, SELL은 높은 가격 쪽입니다. 카운트다운은 조건을 만족한 봉만 증가하므로 13개 봉이 연속일 필요가 없습니다. Setup의 연속 9봉 조건과 구분하십시오.
 
-Sequential BUY 1~12의 기본 비교는 `close <= low[2]`, SELL은 `close >= high[2]`입니다. 기본 마지막 13은 이 비교에 시가도 허용합니다.13 vs 8 추가 조건은 기본 켜짐,8vs5는 꺼짐입니다.
+Sequential BUY 1\~12의 기본 비교는 `close <= low[2]`, SELL은 `close >= high[2]`입니다. 기본 마지막 13은 이 비교에 시가도 허용합니다.13 vs 8 추가 조건은 기본 켜짐,8vs5는 꺼짐입니다.
 
-일반 Combo의 초기 1~10은 BUY의 경우 현재 종가가 직전 채택 종가 이하,2봉 전 저가 이하, 직전 봉 종가보다 낮아야 하고 현재 저가는 직전 봉 저가 이하여야 합니다. SELL은 반대 비교입니다. 첫 카운트는 직전 채택 값이 없으므로 그 진행 비교를 생략합니다. 기본적으로 11~13은 직전 채택 종가와의 진행 비교만 남깁니다. 마지막 13의 가격 선택에 따라 시가나 꼬리도 비교하지만, 일반 Combo가 저장하는 진행 기준은 계속 실제 종가입니다.
+일반 Combo의 초기 1\~10은 BUY의 경우 현재 종가가 직전 채택 종가 이하,2봉 전 저가 이하, 직전 봉 종가보다 낮아야 하고 현재 저가는 직전 봉 저가 이하여야 합니다. SELL은 반대 비교입니다. 첫 카운트는 직전 채택 값이 없으므로 그 진행 비교를 생략합니다. 기본적으로 11\~13은 직전 채택 종가와의 진행 비교만 남깁니다. 마지막 13의 가격 선택에 따라 시가나 꼬리도 비교하지만, 일반 Combo가 저장하는 진행 기준은 계속 실제 종가입니다.
 
-분홍 후보의 초기 1~10은 BUY의 경우 저가가 직전 채택 저가 이하,2봉 전 저가 이하, 직전 봉 저가보다 낮아야 합니다. SELL은 고가로 반대 비교합니다. 기본 11~13은 직전 채택 꼬리와의 진행 비교만 적용합니다. 일반 Combo의 마지막 13만 Wick으로 바꾸는 것과 분홍 후보는 같은 계산이 아닙니다.
+분홍 후보의 초기 1\~10은 BUY의 경우 저가가 직전 채택 저가 이하,2봉 전 저가 이하, 직전 봉 저가보다 낮아야 합니다. SELL은 고가로 반대 비교합니다. 기본 11\~13은 직전 채택 꼬리와의 진행 비교만 적용합니다. 일반 Combo의 마지막 13만 Wick으로 바꾸는 것과 분홍 후보는 같은 계산이 아닙니다.
 
-Combo 두 계열은 Setup 9가 확정될 때 Setup 1~9 구간을 한 번 재계산하여 출발시킵니다. 그 과거 구간에서 1~9를 표시하는 옵션을 켜더라도, 그 값이 처음 알려지는 시점은 Setup 9 마감입니다. 이 과거 진행 숫자를 보려면 `Show retrospective Combo1-9 numbers`와 `Show intermediate countdown numbers`를 함께 켜야 합니다. `Show qualifier deferrals (+8 / +13)`만 켜서 Combo 과거 진행 숫자가 나타나는 것은 아닙니다. 현재 코드에서 `+8`·`+13` 보류는 Sequential 두 계열에서만 생성하며, Combo 두 계열에는 이 보류 조건이 없습니다.
+Combo 두 계열은 Setup 9가 확정될 때 Setup 1\~9 구간을 한 번 재계산하여 출발시킵니다. 그 과거 구간에서 1\~9를 표시하는 옵션을 켜더라도, 그 값이 처음 알려지는 시점은 Setup 9 마감입니다. 이 과거 진행 숫자를 보려면 `Show retrospective Combo1-9 numbers`와 `Show intermediate countdown numbers`를 함께 켜야 합니다. `Show qualifier deferrals (+8 / +13)`만 켜서 Combo 과거 진행 숫자가 나타나는 것은 아닙니다. 현재 코드에서 `+8`·`+13` 보류는 Sequential 두 계열에서만 생성하며, Combo 두 계열에는 이 보류 조건이 없습니다.
 
 ## 5. `r`, 출발점 유지와 취소
 
@@ -120,15 +120,15 @@ TDST 취소와 raw22 재시작은 별도 연구 옵션이며 기본 꺼짐입니
 | Sequential final13 price | `Open or Close` | 마지막 13의 기본 비교 가격. `Close` / `Open or Close` / `Wick` |
 | Sequential 13 vs 8 qualifier | 켜짐 | 13 후보 꼬리와 카운트 8 종가 추가 비교 |
 | Sequential 8 vs 5 qualifier | 꺼짐 | 8 후보 꼬리와 카운트 5 종가 추가 비교 |
-| Final13 tolerance \| current minimum ticks | 0 | 마지막 13 기본 비교에 허용할 현재 최소 틱 수.0~10. 추가 자격 비교에는 적용하지 않으며 Aggressive Sequential에도 적용됩니다. |
+| Final13 tolerance \| current minimum ticks | 0 | 마지막 13 기본 비교에 허용할 현재 최소 틱 수.0\~10. 추가 자격 비교에는 적용하지 않으며 Aggressive Sequential에도 적용됩니다. |
 
 ### 3 | Combo
 
 | 설정 | 기본값 | 역할 |
 |---|---|---|
 | Combo final13 price \| experimental default | `Wick` | 일반 Combo의 마지막 13 비교 가격. 실험 기본값이며 전 카운트를 꼬리로 바꾸지는 않습니다. |
-| Relax ordinary Combo counts 11-13 | 켜짐 | 일반 Combo 11~13의 추가 비교 완화 |
-| Combo final13 tolerance \| current minimum ticks | 0 | 일반 Combo 마지막 13의 진행 비교 허용 틱 수.0~10 |
+| Relax ordinary Combo counts 11-13 | 켜짐 | 일반 Combo 11\~13의 추가 비교 완화 |
+| Combo final13 tolerance \| current minimum ticks | 0 | 일반 Combo 마지막 13의 진행 비교 허용 틱 수.0\~10 |
 | Annotate Combo13r after a raw Setup18+ | 켜짐 | 보라·분홍 완료 13의 `r` 주석 표시 |
 
 ### 4 | Aggressive candidates
@@ -137,7 +137,7 @@ TDST 취소와 raw22 재시작은 별도 연구 옵션이며 기본 꺼짐입니
 |---|---|---|
 | Aggressive Sequential 13 vs 8 | 켜짐 | 주황 13의 추가 자격 조건 |
 | Aggressive Sequential 8 vs 5 | 꺼짐 | 주황 8의 추가 자격 조건 |
-| Relax Aggressive Combo counts 11-13 | 켜짐 | 분홍 후보 11~13의 추가 비교 완화 |
+| Relax Aggressive Combo counts 11-13 | 켜짐 | 분홍 후보 11\~13의 추가 비교 완화 |
 
 ### 5 | Origins and cancellation
 
@@ -145,12 +145,12 @@ TDST 취소와 raw22 재시작은 별도 연구 옵션이며 기본 꺼짐입니
 |---|---|---|
 | Same-direction origin policy | `Independent` | 같은 계열·방향의 출발점 유지 정책 |
 | Reject a smaller new Setup9 | 꺼짐 | 이전 채택 기준보다 작은 Setup 거부 |
-| Recycle range \| minimum % | 100 | Recycle range 모드의 비율 하한.0~1000, 경계 포함 |
-| Recycle range \| maximum % | 200 | 같은 모드의 상한.0~1000, 경계 포함. 상한보다 크다는 이유로 자동 재시작하지 않습니다. |
+| Recycle range \| minimum % | 100 | Recycle range 모드의 비율 하한.0\~1000, 경계 포함 |
+| Recycle range \| maximum % | 200 | 같은 모드의 상한.0\~1000, 경계 포함. 상한보다 크다는 이유로 자동 재시작하지 않습니다. |
 | Cancel on opposite actual Setup9 | 켜짐 | 반대 raw9에서 기존 반대 카운트 취소 |
 | Cancel on TDST true-extreme break | 꺼짐 | 출발점별 true-extreme 기준 취소 |
 | Raw22 restart \| Sequential families only | 꺼짐 | Sequential 두 계열만 raw22에서 재시작 |
-| Maximum active origins per family/direction | 8 | 같은 계열·방향의 최대 활성 출발점.1~16. 초과 시 가장 오래된 것을 제거합니다. |
+| Maximum active origins per family/direction | 8 | 같은 계열·방향의 최대 활성 출발점.1\~16. 초과 시 가장 오래된 것을 제거합니다. |
 
 ### 6 | Display
 
@@ -158,8 +158,8 @@ TDST 취소와 raw22 재시작은 별도 연구 옵션이며 기본 꺼짐입니
 |---|---|---|
 | Show setups | 켜짐 | Setup 숫자 표시 |
 | Setup display \| only 9 | 켜짐 | Setup 중 9만 표시 |
-| Display raw Setup counts as repeated 1-9 | 켜짐 | raw10 이후 표시 숫자를 1~9로 반복 |
-| Show intermediate countdown numbers | 꺼짐 | 유색 중간 카운트 1~12 표시 |
+| Display raw Setup counts as repeated 1-9 | 켜짐 | raw10 이후 표시 숫자를 1\~9로 반복 |
+| Show intermediate countdown numbers | 꺼짐 | 유색 중간 카운트 1\~12 표시 |
 | Intermediate numbers \| newest adopted origin only | 켜짐 | 중간 숫자와 보류 표시는 가장 최근 채택 출발점으로 제한. 완료 13 집계에는 적용하지 않습니다. |
 | Show retrospective Combo1-9 numbers | 꺼짐 | Setup 9 확정 시 그 이전 Combo 카운트를 과거 봉에 표시. 중간 숫자 표시도 켜야 보입니다. |
 | Show qualifier deferrals (+8 / +13) | 켜짐 | 자격 조건 보류 표시. 중간 숫자 표시와 독립적입니다. |
@@ -167,8 +167,8 @@ TDST 취소와 raw22 재시작은 별도 연구 옵션이며 기본 꺼짐입니
 | Plot latest adopted Sequential TDST | 꺼짐 | 최근 채택 Sequential의 TDST 선 표시. Sequential 활성화도 필요합니다. |
 | Show status panel | 켜짐 | 우측 상단 상태표 표시 |
 | Prefix13 labels with family | 꺼짐 | 13 앞에 `S`, `AS`, `C`, `AC*` 계열명을 추가 |
-| Maximum visible historical labels | 400 | 라벨 유지 수.50~480. 오래된 라벨부터 지웁니다. |
-| Label spacing \| ATR | 0.25 | ATR 기반 라벨 간격.0.05~2.0. 간격은 표시 위치만 바꿉니다. |
+| Maximum visible historical labels | 400 | 라벨 유지 수.50\~480. 오래된 라벨부터 지웁니다. |
+| Label spacing \| ATR | 0.25 | ATR 기반 라벨 간격.0.05\~2.0. 간격은 표시 위치만 바꿉니다. |
 | Sequential / Combo / Aggressive Sequential / Aggressive Combo candidate / Setup | 빨강 / 보라 / 주황 / 분홍 / 회색 | 각 표시 색상 |
 
 Recycle 최소값을 최대값보다 크게 두면 실행 오류를 내도록 되어 있습니다. 틱 허용치는 현재 종목의 최소 틱을 사용하며 과거 틱 단위를 복원하지 않습니다.
@@ -194,7 +194,7 @@ Setup의 표시 9와 완료 13은 같은 `size.large`입니다. 유색 중간 �
 | `Buy runs / count`, `Sell runs / count` | 활성 출발점 수 / 그중 가장 높은 현재 카운트. 예: `2 / 11`은 2개가 진행 중이며 최고 진행이 11입니다. 총 카운트 합이 아닙니다. |
 | `off` | 해당 계열 비활성화 |
 | `Final13` | 마지막 13 비교 가격. 일반 Combo의 `Wick*` 별표는 실험 설정 주석이며 Setup의 `9*`와 다른 뜻입니다. |
-| `Raw Setup` | 1~9로 반복 표시하기 전의 실제 연속 Setup 카운트 |
+| `Raw Setup` | 1\~9로 반복 표시하기 전의 실제 연속 Setup 카운트 |
 | `Independent` 등 | 선택한 출발점 정책 |
 | `Dropped N` | 최대 활성 출발점 수를 넘어 제거한 누적 수. 표시 라벨 수 제한으로 지운 숫자와 다릅니다. |
 | `CAP WARNING` | 출발점 용량 초과 제거가 한 번 이상 있었음 |
